@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17213a">
+  <meta name="description" content="StockTrack inventory and borrowing management">
+  <title>StockTrack — Inventory workspace</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="/" aria-label="StockTrack home">
+        <span class="brand-mark">S</span>
+        <span class="brand-name">StockTrack</span>
+      </a>
+
+      <div class="nav-caption">WORKSPACE</div>
+      <nav class="primary-nav" aria-label="Main navigation">
+        <button class="nav-link is-active" type="button" data-view="overview">
+          <span class="nav-symbol">◫</span><span>Overview</span>
+        </button>
+        <button class="nav-link" type="button" data-view="inventory">
+          <span class="nav-symbol">▤</span><span>Inventory</span>
+        </button>
+        <button class="nav-link" type="button" data-view="students">
+          <span class="nav-symbol">♙</span><span>Students</span>
+        </button>
+        <button class="nav-link" type="button" data-view="borrowing">
+          <span class="nav-symbol">⇄</span><span>Borrowing</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="workspace-avatar">ST</div>
+        <div class="workspace-copy">
+          <strong>StockTrack workspace</strong>
+          <span>Inventory management</span>
+        </div>
+        <span class="workspace-dot" aria-label="Workspace active"></span>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu" id="mobile-menu" type="button" aria-label="Open navigation">☰</button>
+          <div class="breadcrumb"><span>Workspace</span><span class="breadcrumb-divider">/</span><strong id="page-title">Overview</strong></div>
+        </div>
+        <div class="topbar-right">
+          <span class="connection-pill" id="connection-status"><span class="connection-dot"></span>Connecting</span>
+          <span class="topbar-date" id="current-date"></span>
+        </div>
+      </header>
+
+      <div class="page-content">
+        <section class="page-heading">
+          <div>
+            <p class="eyebrow" id="page-eyebrow">YOUR WORKSPACE</p>
+            <h1 id="page-heading-title">Good to see you.</h1>
+            <p class="page-description" id="page-description">Here is what is happening across your inventory today.</p>
+          </div>
+          <div class="heading-actions" id="heading-actions">
+            <button class="button button-primary" type="button" data-open-dialog="item-dialog"><span class="button-plus">+</span> Add item</button>
+          </div>
+        </section>
+
+        <section class="page-view is-visible" id="overview-view">
+          <div class="stats-grid">
+            <article class="stat-card">
+              <div class="stat-top"><span class="stat-label">Active item types</span><span class="stat-icon icon-indigo">▤</span></div>
+              <div class="stat-value" id="stat-item-types">—</div>
+              <div class="stat-foot">Items currently in your inventory</div>
+            </article>
+            <article class="stat-card">
+              <div class="stat-top"><span class="stat-label">Available units</span><span class="stat-icon icon-blue">▣</span></div>
+              <div class="stat-value" id="stat-available">—</div>
+              <div class="stat-foot">Ready to be borrowed</div>
+            </article>
+            <article class="stat-card">
+              <div class="stat-top"><span class="stat-label">Borrowed units</span><span class="stat-icon icon-amber">⇄</span></div>
+              <div class="stat-value" id="stat-borrowed">—</div>
+              <div class="stat-foot">Currently with students</div>
+            </article>
+            <article class="stat-card">
+              <div class="stat-top"><span class="stat-label">Low-stock items</span><span class="stat-icon icon-rose">!</span></div>
+              <div class="stat-value" id="stat-low-stock">—</div>
+              <div class="stat-foot">Three or fewer units available</div>
+            </article>
+          </div>
+
+          <div class="content-grid">
+            <section class="panel panel-wide">
+              <div class="panel-heading">
+                <div><h2>Inventory overview</h2><p>A quick look at your active items</p></div>
+                <button class="text-button" type="button" data-view="inventory">View inventory <span>→</span></button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>ITEM</th><th>TOTAL</th><th>AVAILABLE</th><th>STATUS</th></tr></thead>
+                  <tbody id="overview-inventory-body"><tr><td colspan="4" class="table-message">Loading inventory…</td></tr></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="panel panel-side">
+              <div class="panel-heading">
+                <div><h2>Borrowing activity</h2><p>Items currently on loan</p></div>
+                <button class="icon-link" type="button" data-view="borrowing" aria-label="View borrowing">→</button>
+              </div>
+              <div class="activity-list" id="overview-activity"><div class="table-message">Loading activity…</div></div>
+            </section>
+          </div>
+          <div class="overview-note"><span class="note-icon">✦</span><span><strong>Stay in control.</strong> StockTrack keeps your inventory, student records and borrowing activity connected in one place.</span></div>
+        </section>
+
+        <section class="page-view" id="inventory-view" hidden>
+          <div class="toolbar">
+            <div class="search-field"><span>⌕</span><input id="inventory-search" type="search" placeholder="Search items..." autocomplete="off"></div>
+            <div class="toolbar-meta" id="inventory-count">0 items</div>
+          </div>
+          <section class="panel">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>ITEM</th><th>TOTAL STOCK</th><th>AVAILABLE</th><th>STATUS</th><th class="align-right">ACTIONS</th></tr></thead>
+                <tbody id="inventory-table-body"><tr><td colspan="5" class="table-message">Loading inventory…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+          <p class="section-footnote">Archived items are kept in your records but are hidden from active inventory.</p>
+        </section>
+
+        <section class="page-view" id="students-view" hidden>
+          <div class="toolbar">
+            <div class="toolbar-intro"><strong id="student-count">0 students</strong><span>Registered people who can borrow items</span></div>
+            <button class="button button-primary" type="button" data-open-dialog="student-dialog"><span class="button-plus">+</span> Register student</button>
+          </div>
+          <section class="panel">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>STUDENT</th><th>RECORD</th></tr></thead>
+                <tbody id="students-table-body"><tr><td colspan="2" class="table-message">Loading students…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <section class="page-view" id="borrowing-view" hidden>
+          <div class="toolbar borrowing-toolbar">
+            <div class="filter-tabs" role="group" aria-label="Filter borrowing records">
+              <button class="filter-tab is-selected" type="button" data-record-status="all">All records</button>
+              <button class="filter-tab" type="button" data-record-status="active">Active</button>
+              <button class="filter-tab" type="button" data-record-status="returned">Returned</button>
+            </div>
+            <button class="button button-primary" type="button" data-open-dialog="borrow-dialog"><span class="button-plus">+</span> Record borrowing</button>
+          </div>
+          <section class="panel">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>STUDENT</th><th>ITEM</th><th>QUANTITY</th><th>RETURNED</th><th>OUTSTANDING</th><th>DATE</th><th class="align-right">ACTION</th></tr></thead>
+                <tbody id="borrowing-table-body"><tr><td colspan="7" class="table-message">Loading borrowing records…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+          <p class="section-footnote">Partial returns are supported. A record is complete when its outstanding quantity reaches zero.</p>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="sidebar-scrim" id="sidebar-scrim"></div>
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <dialog class="modal" id="item-dialog">
+    <form class="modal-form" id="item-form">
+      <div class="modal-heading"><div><p class="eyebrow">INVENTORY</p><h2>Add a new item</h2><p>Give the item a name and starting quantity.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <label class="field-label" for="item-name">Item name</label>
+      <input class="form-control" id="item-name" name="name" type="text" placeholder="e.g. Laptop" maxlength="120" required>
+      <label class="field-label" for="item-quantity">Starting quantity</label>
+      <input class="form-control" id="item-quantity" name="quantity" type="number" min="0" step="1" value="1" required>
+      <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Add item</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="student-dialog">
+    <form class="modal-form" id="student-form">
+      <div class="modal-heading"><div><p class="eyebrow">STUDENTS</p><h2>Register a student</h2><p>Add a student to the borrowing directory.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <label class="field-label" for="student-name">Student name</label>
+      <input class="form-control" id="student-name" name="name" type="text" placeholder="Enter full name" maxlength="120" required>
+      <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Register student</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="borrow-dialog">
+    <form class="modal-form" id="borrow-form">
+      <div class="modal-heading"><div><p class="eyebrow">BORROWING</p><h2>Record a borrowing</h2><p>Select a student and an available item.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <label class="field-label" for="borrow-student">Student</label>
+      <select class="form-control" id="borrow-student" required><option value="">Select a student</option></select>
+      <label class="field-label" for="borrow-item">Item</label>
+      <select class="form-control" id="borrow-item" required><option value="">Select an item</option></select>
+      <div class="field-hint" id="borrow-stock-hint">Choose an item to see borrowing availability.</div>
+      <label class="field-label" for="borrow-quantity">Quantity</label>
+      <input class="form-control" id="borrow-quantity" type="number" min="1" step="1" value="1" required>
+      <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Confirm borrowing</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="stock-dialog">
+    <form class="modal-form" id="stock-form">
+      <div class="modal-heading"><div><p class="eyebrow">STOCK MANAGEMENT</p><h2 id="stock-dialog-title">Adjust stock</h2><p id="stock-dialog-description">Update the available inventory.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <div class="selected-item-card"><span class="selected-item-icon">▤</span><div><strong id="stock-item-name">Item</strong><span>Selected inventory item</span></div></div>
+      <input id="stock-item-id" type="hidden">
+      <input id="stock-action" type="hidden">
+      <label class="field-label" for="stock-quantity">Quantity</label>
+      <input class="form-control" id="stock-quantity" type="number" min="1" step="1" value="1" required>
+      <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" id="stock-submit" type="submit">Save adjustment</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="return-dialog">
+    <form class="modal-form" id="return-form">
+      <div class="modal-heading"><div><p class="eyebrow">BORROWING</p><h2>Record a return</h2><p>Enter how many units are being returned now.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <input id="return-record-id" type="hidden">
+      <div class="return-summary"><span>Outstanding quantity</span><strong id="return-outstanding">0</strong></div>
+      <label class="field-label" for="return-quantity">Quantity being returned</label>
+      <input class="form-control" id="return-quantity" type="number" min="1" step="1" value="1" required>
+      <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Confirm return</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
