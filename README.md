@@ -49,21 +49,51 @@ go test ./...
 go run .
 ```
 
-The server starts at [http://localhost:8080](http://localhost:8080).
+The local server starts at [http://localhost:8080](http://localhost:8080).
 
 ## Environment variables
 
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection URI |
+| `APP_ENV` | Set to `production` on a hosted demo to require the demo access gate |
+| `DEMO_USERNAME` | Shared demo username required in production |
+| `DEMO_PASSWORD` | Shared demo password required in production |
+| `PORT` | HTTP port; hosting platforms such as Render provide this automatically |
 
-Never commit the real `.env` file. The repository contains only a placeholder in `.env.example`.
+Never commit the real `.env` file. The repository contains only placeholders in `.env.example`.
+
+## Hosting on Render
+
+Stockra can run as a Go web service on Render.
+
+1. Create a new **Web Service** and connect the `MaryJane-09/StockTrack` repository on the `main` branch.
+2. Select **Go** as the runtime.
+3. Use this build command:
+
+```sh
+go build -tags netgo -ldflags '-s -w' -o app
+```
+
+4. Use this start command:
+
+```sh
+./app
+```
+
+5. Add these environment variables in the Render dashboard:
+   - `DATABASE_URL`: your Supabase PostgreSQL connection URI.
+   - `APP_ENV`: `production`.
+   - `DEMO_USERNAME`: a demo-only username.
+   - `DEMO_PASSWORD`: a long, unique demo-only password.
+
+Render supplies `PORT`; the server binds to `0.0.0.0` and uses that value. In production mode, Stockra requires HTTP Basic Authentication before serving the interface or API. Share the demo credentials only with people who need to view the portfolio demo.
 
 ## Suggested demo walkthrough
 
-Use demo data and a local instance for a short presentation:
+Use demo data for a short walkthrough:
 
-1. Start the server with `go run .` and open [http://localhost:8080](http://localhost:8080).
+1. Start the server and open the Stockra dashboard.
 2. Show the Overview dashboard and its current inventory and borrowing totals.
 3. In Inventory, add an item such as **Demo Laptop** with a quantity of **10**.
 4. In Students, register **Demo Student**.
@@ -73,7 +103,6 @@ Use demo data and a local instance for a short presentation:
 8. Return to Overview to show the updated totals.
 
 If time allows, demonstrate restocking and recording damaged stock from the Inventory page. Use a separate demo item if you want to show archiving, because archived items are removed from the active inventory list.
-
 
 ## API
 
@@ -160,4 +189,4 @@ Restocking increases total and available quantities. Removing damaged stock decr
 
 ## Security note
 
-This MVP does not include user authentication or role-based authorisation. Keep it local or use demo data only. Do not expose its write endpoints publicly or use it for real inventory until access control and deployment safeguards are added.
+This MVP does not include individual user accounts or role-based authorisation. When `APP_ENV=production`, a shared HTTP Basic Authentication gate protects the interface and API routes. This is a simple portfolio-demo safeguard, not production-grade access control. Use demo-only data; do not store real student records or use this MVP for live school inventory.
