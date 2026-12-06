@@ -28,7 +28,7 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	log.Println("StockTrack running at http://localhost:8080")
+	log.Println("Stockra running at http://localhost:8080")
 
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal("HTTP server failed: ", err)
