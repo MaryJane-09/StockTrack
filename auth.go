@@ -14,13 +14,11 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -78,61 +76,6 @@ type updateStaffStatusRequest struct {
 type changePasswordRequest struct {
 	CurrentPassword string `json:"current_password"`
 	NewPassword     string `json:"new_password"`
-}
-
-func bootstrapAdmin(ctx context.Context, db *pgxpool.Pool) error {
-	var adminCount int
-	if err := db.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&adminCount); err != nil {
-		return fmt.Errorf("check for an existing administrator: %w", err)
-	}
-	if adminCount > 0 {
-		return nil
-	}
-
-	fullName := strings.TrimSpace(os.Getenv("ADMIN_BOOTSTRAP_NAME"))
-	rawEmail := strings.TrimSpace(os.Getenv("ADMIN_BOOTSTRAP_EMAIL"))
-	password := os.Getenv("ADMIN_BOOTSTRAP_PASSWORD")
-	if fullName == "" || rawEmail == "" || password == "" {
-		return errors.New("no administrator exists; set ADMIN_BOOTSTRAP_NAME, ADMIN_BOOTSTRAP_EMAIL, and ADMIN_BOOTSTRAP_PASSWORD to create the first administrator")
-	}
-	if len(fullName) > 120 {
-		return errors.New("ADMIN_BOOTSTRAP_NAME must be no more than 120 characters")
-	}
-	email, err := normalizeEmail(rawEmail)
-	if err != nil {
-		return fmt.Errorf("ADMIN_BOOTSTRAP_EMAIL is invalid: %w", err)
-	}
-	if err := validatePassword(password); err != nil {
-		return fmt.Errorf("ADMIN_BOOTSTRAP_PASSWORD is invalid: %w", err)
-	}
-
-	passwordHash, err := hashPassword(password)
-	if err != nil {
-		return fmt.Errorf("hash bootstrap administrator password: %w", err)
-	}
-
-	var createdID string
-	err = db.QueryRow(ctx, `
-		INSERT INTO users (full_name, email, password_hash, role)
-		VALUES ($1, $2, $3, 'admin')
-		ON CONFLICT (email) DO NOTHING
-		RETURNING id::text
-	`, fullName, email, passwordHash).Scan(&createdID)
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("create bootstrap administrator: %w", err)
-	}
-
-	// Another server instance may have completed the bootstrap concurrently.
-	if err := db.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&adminCount); err != nil {
-		return fmt.Errorf("verify administrator bootstrap: %w", err)
-	}
-	if adminCount > 0 {
-		return nil
-	}
-	return errors.New("the bootstrap email already belongs to a non-admin account")
 }
 
 func normalizeEmail(value string) (string, error) {
