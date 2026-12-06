@@ -57,7 +57,7 @@ The local server starts at [http://localhost:8080](http://localhost:8080).
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection URI |
-| `APP_ENV` | Set to `production` on Render to enable Secure cookies and trust Render's forwarded client IP header |
+| `APP_ENV` | Set to `production` on Render to enable Secure cookies and trust the `CF-Connecting-IP` client address header |
 | `ADMIN_BOOTSTRAP_NAME` | Full name for the first administrator; used only when no admin account exists |
 | `ADMIN_BOOTSTRAP_EMAIL` | Email address for the first administrator |
 | `ADMIN_BOOTSTRAP_PASSWORD` | Initial administrator password; must contain at least 12 characters |
@@ -211,6 +211,6 @@ Stockra uses individual email/password accounts. There is no public registration
 | Archive inventory items | Yes | No |
 | Create, disable and reactivate staff accounts | Yes | No |
 
-Permissions are checked by the backend; hiding controls in the browser is only a usability layer. Passwords are stored as PBKDF2-HMAC-SHA256 hashes. Sessions use random opaque tokens stored as hashes in PostgreSQL, HttpOnly session cookies, and CSRF checks for state-changing requests. Sessions expire after 12 hours. Sign-in attempts are throttled at 10 attempts for the same email/client-IP pair and 60 attempts per client IP in a rolling 15-minute window. The database reservation is serialized per client IP so simultaneous requests cannot all pass the limit check. On Render, the application reads the client address from the trusted `X-Forwarded-For` header; local development uses the direct connection address. Users can change their own password; doing so revokes all existing sessions.
+Permissions are checked by the backend; hiding controls in the browser is only a usability layer. Passwords are stored as PBKDF2-HMAC-SHA256 hashes. Sessions use random opaque tokens stored as hashes in PostgreSQL, HttpOnly session cookies, and CSRF checks for state-changing requests. Sessions expire after 12 hours. Sign-in attempts are throttled at 10 attempts for the same email/client-IP pair and 60 attempts per client IP in a rolling 15-minute window. The database reservation is serialized per client IP so simultaneous requests cannot all pass the limit check. On Render, the application reads the client address from Cloudflare's `CF-Connecting-IP` header, which Cloudflare overwrites for public Render web services; local development uses the direct connection address. Users can change their own password; doing so revokes all existing sessions.
 
 For the PostgreSQL-backed authentication integration tests, set `TEST_DATABASE_URL` to a disposable PostgreSQL database. The tests create and remove an isolated schema. GitHub Actions runs these tests against PostgreSQL 16. Use HTTPS in production and keep bootstrap credentials private. This project is still an MVP; do not use it to store sensitive student information or rely on it as a fully audited school information system.
