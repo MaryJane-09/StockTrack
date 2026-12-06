@@ -63,9 +63,11 @@ Open [http://localhost:8080/register](http://localhost:8080/register) to create 
 
 ## Existing Stockra data
 
-Migration `004_multi_tenant_inventory.sql` is additive and preserves the current school-focused data. Existing users are added to a legacy workspace named **Stockra Workspace**; existing students are renamed to the general **people** table; existing items are treated as reusable assets; and existing borrowing history is linked to that workspace. Do not delete the legacy workspace or its records during migration.
+Migration `004_multi_tenant_inventory.sql` preserves the current school-focused data in a legacy workspace named **Stockra Workspace**. Existing users become members of that workspace; the `students` table is renamed to the general `people` table and an updatable `students` compatibility view remains for the previous release; existing items are treated as reusable assets; and existing borrowing history is linked to that workspace. Compatibility triggers route old-version inserts for accounts, sessions, items, people and borrow records to the legacy workspace while the new application is being deployed. Do not delete the legacy workspace or its records during migration.
 
 Run migration `004` only after `001`, `002` and `003`. It has been designed to be repeatable, but back up the database before applying it to a production database.
+
+Before applying migration `004` to a production database, take a database backup and confirm that migrations `001`, `002` and `003` have already been applied. The compatibility view and triggers support a rolling migration, but after new organisations begin registering, do not roll the application back to a version that does not enforce organisation scoping.
 
 ## Environment variables
 
