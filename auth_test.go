@@ -552,6 +552,41 @@ func TestOrganisationRegistrationAndTenantIsolation(t *testing.T) {
 		t.Fatal("separate organisation registrations received the same institution ID")
 	}
 
+	// An Admin can create another Admin inside their own workspace.
+	newAdminPayload, err := json.Marshal(createStaffRequest{
+		FullName: "Second Northside Admin",
+		Email:    "manager-three@example.test",
+		Password: "another-strong-password-123",
+		Role:     "admin",
+	})
+	if err != nil {
+		t.Fatalf("marshal new admin request: %v", err)
+	}
+	adminRequest := httptest.NewRequest(http.MethodPost, "/api/users", strings.NewReader(string(newAdminPayload)))
+	adminRequest = adminRequest.WithContext(context.WithValue(adminRequest.Context(), authContextKey{}, authSession{User: first}))
+	adminResponse := httptest.NewRecorder()
+	app.usersHandler(adminResponse, adminRequest)
+	if adminResponse.Code != http.StatusCreated {
+		t.Fatalf("first Admin could not create another Admin: status=%d body=%s", adminResponse.Code, adminResponse.Body.String())
+	}
+	var createdAdmin staffAccount
+	if err := json.Unmarshal(adminResponse.Body.Bytes(), &createdAdmin); err != nil {
+		t.Fatalf("decode created Admin: %v", err)
+	}
+	if createdAdmin.Role != "admin" {
+		t.Fatalf("created account role=%q, want admin", createdAdmin.Role)
+	}
+
+	// A Staff member must be rejected by the Admin-only account management route.
+	staffRequest := httptest.NewRequest(http.MethodPost, "/api/users", strings.NewReader(string(newAdminPayload)))
+	staffSession := authSession{User: authUser{ID: second.ID, Role: "staff", InstitutionID: second.InstitutionID}}
+	staffRequest = staffRequest.WithContext(context.WithValue(staffRequest.Context(), authContextKey{}, staffSession))
+	staffResponse := httptest.NewRecorder()
+	app.adminOnly(http.HandlerFunc(app.usersHandler)).ServeHTTP(staffResponse, staffRequest)
+	if staffResponse.Code != http.StatusForbidden {
+		t.Fatalf("Staff account creation status=%d, want forbidden", staffResponse.Code)
+	}
+
 	for _, user := range []authUser{first, second} {
 		var membershipCount int
 		if err := db.QueryRow(context.Background(), `
