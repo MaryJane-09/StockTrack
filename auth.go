@@ -163,7 +163,7 @@ func hashPassword(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generate password salt: %w", err)
 	}
-	hash, err := pbkdf2.Key([]byte(password), salt, passwordRounds, passwordKeyLength, sha256.New)
+	hash, err := pbkdf2.Key(sha256.New, password, salt, passwordRounds, passwordKeyLength)
 	if err != nil {
 		return "", fmt.Errorf("derive password hash: %w", err)
 	}
@@ -193,7 +193,7 @@ func verifyPassword(password, encodedHash string) bool {
 		return false
 	}
 
-	actual, err := pbkdf2.Key([]byte(password), salt, iterations, len(expected), sha256.New)
+	actual, err := pbkdf2.Key(sha256.New, password, salt, iterations, len(expected))
 	if err != nil {
 		return false
 	}
@@ -202,11 +202,11 @@ func verifyPassword(password, encodedHash string) bool {
 
 func burnPasswordVerification(password string) {
 	_, _ = pbkdf2.Key(
-		[]byte(password),
+		sha256.New,
+		password,
 		[]byte("stockra-login-timing-salt"),
 		passwordRounds,
 		passwordKeyLength,
-		sha256.New,
 	)
 }
 
