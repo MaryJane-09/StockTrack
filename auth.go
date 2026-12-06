@@ -432,7 +432,6 @@ func (app *App) loginPageHandler(w http.ResponseWriter, r *http.Request) {
 const (
 	loginAttemptLimit   = 10
 	loginIPAttemptLimit = 60
-	loginAttemptWindow  = 15 * time.Minute
 )
 
 func emailAttemptDigest(email string) [32]byte {
@@ -580,10 +579,6 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		burnPasswordVerification("stockra-invalid-login-password")
-		if err := app.recordLoginFailure(r.Context(), email); err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "Could not sign in")
-			return
-		}
 		writeJSONError(w, http.StatusUnauthorized, "Email or password is incorrect")
 		return
 	}
@@ -592,10 +587,6 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !verifyPassword(input.Password, passwordHash) || !isActive {
-		if err := app.recordLoginFailure(r.Context(), email); err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "Could not sign in")
-			return
-		}
 		writeJSONError(w, http.StatusUnauthorized, "Email or password is incorrect")
 		return
 	}
