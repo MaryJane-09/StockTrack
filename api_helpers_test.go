@@ -38,6 +38,29 @@ func TestIsValidUUID(t *testing.T) {
 	}
 }
 
+func TestBorrowReturnAndDamageRules(t *testing.T) {
+	if !canBorrow(10, 7) {
+		t.Error("borrowing 7 from 10 should leave the required 3 units")
+	}
+	if canBorrow(10, 8) {
+		t.Error("borrowing 8 from 10 should be rejected because only 2 would remain")
+	}
+	if canBorrow(3, 1) {
+		t.Error("borrowing from 3 should be rejected because the reserve would be broken")
+	}
+	if canBorrow(10, 0) || canBorrow(10, -1) {
+		t.Error("non-positive borrow quantities should be rejected")
+	}
+
+	if !canReturn(3, 2) || canReturn(1, 2) || canReturn(3, 0) {
+		t.Error("return validation did not enforce the outstanding quantity")
+	}
+
+	if !canRemoveDamaged(5, 5) || canRemoveDamaged(5, 6) || canRemoveDamaged(5, 0) {
+		t.Error("damaged stock validation did not enforce available quantity")
+	}
+}
+
 func TestDecodeJSONBody(t *testing.T) {
 	type payload struct {
 		Name string `json:"name"`
