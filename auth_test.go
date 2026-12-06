@@ -671,6 +671,27 @@ func TestOrganisationRegistrationAndTenantIsolation(t *testing.T) {
 	if createdAdmin.Role != "admin" {
 		t.Fatalf("created account role=%q, want admin", createdAdmin.Role)
 	}
+	var createdAdminMemberships int
+	if err := db.QueryRow(context.Background(), `
+		SELECT COUNT(*) FROM institution_memberships
+		WHERE user_id = $1::uuid AND institution_id = $2::uuid AND role = 'admin'
+	`, createdAdmin.ID, first.InstitutionID).Scan(&createdAdminMemberships); err != nil {
+		t.Fatalf("read created Admin membership: %v", err)
+	}
+	if createdAdminMemberships != 1 {
+		t.Fatalf("created Admin belongs to %d memberships in the creating organisation, want 1", createdAdminMemberships)
+	}
+	var legacyMemberships int
+	if err := db.QueryRow(context.Background(), `
+		SELECT COUNT(*) FROM institution_memberships
+		WHERE user_id = $1::uuid
+		  AND institution_id = (SELECT id FROM institutions WHERE slug = 'legacy-stockra-workspace')
+	`, createdAdmin.ID).Scan(&legacyMemberships); err != nil {
+		t.Fatalf("check created Admin legacy membership: %v", err)
+	}
+	if legacyMemberships != 0 {
+		t.Fatalf("new organisation Admin received %d unintended legacy memberships", legacyMemberships)
+	}
 
 	// A Staff member must be rejected by the Admin-only account management route.
 	staffRequest := httptest.NewRequest(http.MethodPost, "/api/users", strings.NewReader(string(newAdminPayload)))
