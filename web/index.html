@@ -140,7 +140,7 @@
           <section class="panel">
             <div class="table-wrap">
               <table>
-                <thead><tr><th>STUDENT</th><th>RECORD</th></tr></thead>
+                <thead><tr><th>STUDENT</th><th>STATUS</th></tr></thead>
                 <tbody id="students-table-body"><tr><td colspan="2" class="table-message">Loading students…</td></tr></tbody>
               </table>
             </div>
@@ -155,13 +155,14 @@
               <button class="filter-tab" type="button" data-record-status="returned">Returned</button>
             </div>
           </div>
-          <section class="panel">
-            <div class="table-wrap">
+          <section class="panel borrowing-panel">
+            <div class="table-wrap borrowing-table-wrap">
               <table>
-                <thead><tr><th>STUDENT</th><th>ITEM</th><th>QUANTITY</th><th>RETURNED</th><th>OUTSTANDING</th><th>DATE</th><th class="align-right">ACTION</th></tr></thead>
+                <thead><tr><th>STUDENT</th><th>ITEM</th><th>QUANTITY</th><th>RETURNED</th><th>OUTSTANDING</th><th>DATE &amp; TIME</th><th class="align-right">STATUS / ACTION</th></tr></thead>
                 <tbody id="borrowing-table-body"><tr><td colspan="7" class="table-message">Loading borrowing records…</td></tr></tbody>
               </table>
             </div>
+            <div class="borrowing-mobile-list" id="borrowing-mobile-list" aria-label="Borrowing records"></div>
           </section>
           <p class="section-footnote">Partial returns are supported. A record is complete when its outstanding quantity reaches zero.</p>
         </section>
