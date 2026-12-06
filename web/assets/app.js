@@ -286,15 +286,26 @@ function populateBorrowOptions() {
 }
 
 function updateBorrowQuantityLimit() {
-  const selected = $('#borrow-item').selectedOptions[0];
+  const studentSelect = $('#borrow-student');
+  const itemSelect = $('#borrow-item');
+  const selected = itemSelect.selectedOptions[0];
   const available = selected ? Number(selected.dataset.available || 0) : 0;
   const maxBorrow = Math.max(0, available - 3);
   const quantity = $('#borrow-quantity');
-  quantity.max = String(maxBorrow || 1);
-  if (Number(quantity.value) > maxBorrow && maxBorrow > 0) quantity.value = String(maxBorrow);
+  quantity.max = String(Math.max(1, maxBorrow));
+  if (maxBorrow > 0 && Number(quantity.value) > maxBorrow) quantity.value = String(maxBorrow);
   $('#borrow-stock-hint').textContent = available
-    ? available + ' units available. At least 3 units must remain in stock after borrowing.'
+    ? available + ' units available. Maximum borrow: ' + maxBorrow + '. Keep at least 3 units in stock.'
     : 'Choose an item to see borrowing availability.';
+  const studentName = studentSelect.value ? studentSelect.selectedOptions[0].textContent : '';
+  const itemName = selected && itemSelect.value ? selected.textContent.split(' — ')[0] : '';
+  $('#borrow-selection-summary').textContent = studentName && itemName
+    ? 'Borrowing for ' + studentName + ' · ' + itemName
+    : 'Select a student and an item to review this borrowing.';
+  const currentQuantity = Number(quantity.value);
+  $('#borrow-quantity-error').textContent = maxBorrow > 0 && currentQuantity > maxBorrow
+    ? 'You can borrow up to ' + maxBorrow + ' units.'
+    : '';
 }
 
 function showView(view) {
@@ -346,11 +357,15 @@ function openStockDialog(action, itemId) {
   openDialog('stock-dialog');
 }
 
-function openReturnDialog(recordId, outstanding) {
-  $('#return-record-id').value = recordId;
+function openReturnDialog(record) {
+  const outstanding = Number(record.outstanding_quantity);
+  $('#return-record-id').value = record.id;
+  $('#return-record-context').textContent = record.student_name + ' · ' + record.item_name;
   $('#return-outstanding').textContent = String(outstanding);
   $('#return-quantity').value = '1';
   $('#return-quantity').max = String(outstanding);
+  $('#return-quantity-hint').textContent = 'Enter between 1 and ' + outstanding + ' units.';
+  $('#return-quantity-error').textContent = '';
   openDialog('return-dialog');
 }
 
@@ -399,7 +414,8 @@ document.addEventListener('click', async function (event) {
 
   const returnButton = event.target.closest('[data-return-id]');
   if (returnButton) {
-    openReturnDialog(returnButton.dataset.returnId, Number(returnButton.dataset.outstanding));
+    const record = state.records.find(function (entry) { return entry.id === returnButton.dataset.returnId; });
+    if (record) openReturnDialog(record);
     return;
   }
 
@@ -415,6 +431,15 @@ document.addEventListener('click', async function (event) {
 
 $('#inventory-search').addEventListener('input', renderInventory);
 $('#borrow-item').addEventListener('change', updateBorrowQuantityLimit);
+$('#borrow-student').addEventListener('change', updateBorrowQuantityLimit);
+$('#borrow-quantity').addEventListener('input', updateBorrowQuantityLimit);
+$('#return-quantity').addEventListener('input', function () {
+  const quantity = Number($('#return-quantity').value);
+  const outstanding = Number($('#return-outstanding').textContent);
+  $('#return-quantity-error').textContent = Number.isInteger(quantity) && quantity >= 1 && quantity <= outstanding
+    ? ''
+    : 'Enter a whole number between 1 and ' + outstanding + '.';
+});
 
 $('#item-form').addEventListener('submit', async function (event) {
   event.preventDefault();
@@ -456,8 +481,13 @@ $('#borrow-form').addEventListener('submit', async function (event) {
   const quantity = Number($('#borrow-quantity').value);
   const selected = $('#borrow-item').selectedOptions[0];
   const available = selected ? Number(selected.dataset.available || 0) : 0;
-  if (!studentId || !itemId || !Number.isInteger(quantity) || quantity < 1 || quantity > available - 3) {
-    showToast('Choose a student, an eligible item and a valid quantity. At least 3 units must remain.', true);
+  if (!studentId || !itemId) {
+    showToast('Select a student and an item before confirming the borrowing.', true);
+    return;
+  }
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > available - 3) {
+    $('#borrow-quantity-error').textContent = 'Enter a whole number between 1 and ' + Math.max(0, available - 3) + '.';
+    $('#borrow-quantity').focus();
     return;
   }
   try {
@@ -494,7 +524,8 @@ $('#return-form').addEventListener('submit', async function (event) {
   const quantity = Number($('#return-quantity').value);
   const outstanding = Number($('#return-outstanding').textContent);
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > outstanding) {
-    showToast('Return quantity must be between 1 and the outstanding quantity.', true);
+    $('#return-quantity-error').textContent = 'Enter a whole number between 1 and ' + outstanding + '.';
+    $('#return-quantity').focus();
     return;
   }
   try {
