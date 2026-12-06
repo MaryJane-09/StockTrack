@@ -136,6 +136,26 @@ func (app *App) registerHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	var institutionID string
+	err = tx.QueryRow(r.Context(), `
+		INSERT INTO institutions (name, institution_type, slug)
+		VALUES ($1, $2, $3)
+		RETURNING id::text
+	`, input.InstitutionName, institutionType, slug).Scan(&institutionID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not create your organisation")
+		return
+	}
+
+	// Tell the compatibility trigger which workspace owns this new user.
+	// The setting is transaction-local and cannot leak to another request.
+	if _, err := tx.Exec(r.Context(), `
+		SELECT set_config('stockra.membership_institution_id', $1, TRUE)
+	`, institutionID); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not assign your organisation")
+		return
+	}
+
 	var userID string
 	err = tx.QueryRow(r.Context(), `
 		INSERT INTO users (full_name, email, password_hash, role, is_active)
@@ -149,26 +169,6 @@ func (app *App) registerHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Could not create your account")
-		return
-	}
-
-	var institutionID string
-	err = tx.QueryRow(r.Context(), `
-		INSERT INTO institutions (name, institution_type, slug)
-		VALUES ($1, $2, $3)
-		RETURNING id::text
-	`, input.InstitutionName, institutionType, slug).Scan(&institutionID)
-	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not create your organisation")
-		return
-	}
-
-	_, err = tx.Exec(r.Context(), `
-		INSERT INTO institution_memberships (institution_id, user_id, role)
-		VALUES ($1::uuid, $2::uuid, 'admin')
-	`, institutionID, userID)
-	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not create your administrator access")
 		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
