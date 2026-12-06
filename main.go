@@ -23,9 +23,11 @@ func main() {
 	}
 	defer dbPool.Close()
 
+	isProduction := strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production")
 	app := &App{
 		DB:            dbPool,
-		SecureCookies: strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production"),
+		SecureCookies: isProduction,
+		TrustProxy:    isProduction,
 	}
 
 	bootstrapCtx, cancelBootstrap := context.WithTimeout(context.Background(), 10*time.Second)
