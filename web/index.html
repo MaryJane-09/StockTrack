@@ -31,6 +31,9 @@
         <button class="nav-link" type="button" data-view="borrowing">
           <span class="nav-symbol">⇄</span><span>Borrowing</span>
         </button>
+        <button class="nav-link" type="button" data-view="team" data-admin-only hidden>
+          <span class="nav-symbol">♧</span><span>Team</span>
+        </button>
       </nav>
 
       <div class="sidebar-bottom">
@@ -50,6 +53,13 @@
           <div class="breadcrumb"><span>Workspace</span><span class="breadcrumb-divider">/</span><strong id="page-title">Overview</strong></div>
         </div>
         <div class="topbar-right">
+          <div class="account-menu">
+            <div class="account-details">
+              <strong id="account-name">Loading account…</strong>
+              <span id="account-role"> </span>
+            </div>
+            <button class="logout-button" id="logout-button" type="button">Sign out</button>
+          </div>
           <span class="connection-pill" id="connection-status"><span class="connection-dot"></span>Connecting</span>
           <span class="topbar-date" id="current-date"></span>
         </div>
@@ -166,6 +176,24 @@
           </section>
           <p class="section-footnote">Partial returns are supported. A record is complete when its outstanding quantity reaches zero.</p>
         </section>
+        
+        <section class="page-view" id="team-view" hidden>
+          <div class="toolbar">
+            <div class="toolbar-intro">
+              <strong id="staff-count">0 staff accounts</strong>
+              <span>Only administrators can create or disable staff accounts</span>
+            </div>
+          </div>
+          <section class="panel">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>NAME</th><th>EMAIL</th><th>STATUS</th><th>CREATED</th><th class="align-right">ACTION</th></tr></thead>
+                <tbody id="staff-table-body"><tr><td colspan="5" class="table-message">Loading staff accounts…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+          <p class="section-footnote">Disabled staff accounts cannot sign in. Their previous borrowing and inventory activity remains in the records.</p>
+        </section>
       </div>
     </main>
   </div>
@@ -232,6 +260,20 @@
       <p class="field-hint" id="return-quantity-hint"></p>
       <p class="field-error" id="return-quantity-error" aria-live="polite"></p>
       <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Confirm return</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="staff-dialog">
+    <form class="modal-form" id="staff-form">
+      <div class="modal-heading"><div><p class="eyebrow">TEAM MANAGEMENT</p><h2>Create a staff account</h2><p>Staff can register students, record borrowings and returns, and view inventory.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <label class="field-label" for="staff-name">Full name</label>
+      <input class="form-control" id="staff-name" name="full_name" type="text" placeholder="Enter full name" maxlength="120" autocomplete="name" required>
+      <label class="field-label" for="staff-email">Email address</label>
+      <input class="form-control" id="staff-email" name="email" type="email" placeholder="name@example.com" maxlength="254" autocomplete="email" required>
+      <label class="field-label" for="staff-password">Temporary password</label>
+      <input class="form-control" id="staff-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+      <p class="field-hint">Use at least 12 characters. Share the temporary password securely and ask the staff member to change it when that feature is available.</p>
+      <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Create account</button></div>
     </form>
   </dialog>
 </body>
