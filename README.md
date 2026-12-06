@@ -1,4 +1,4 @@
-# StockTrack
+# Stockra
 
 A small inventory management application for schools and organisations.
 
