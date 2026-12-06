@@ -621,7 +621,7 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method == http.MethodGet {
 		rows, err := app.DB.Query(r.Context(), `
-			SELECT u.id::text, u.full_name, u.email, m.role, m.is_active, u.created_at
+			SELECT u.id::text, u.full_name, u.email, m.role, (m.is_active AND u.is_active), u.created_at
 			FROM institution_memberships m
 			JOIN users u ON u.id = m.user_id
 			WHERE m.institution_id = $1::uuid
@@ -795,8 +795,13 @@ func (app *App) updateStaffStatusHandler(w http.ResponseWriter, r *http.Request)
 	if accountRole == "admin" && !*input.IsActive {
 		var activeAdmins int
 		if err := tx.QueryRow(r.Context(), `
-			SELECT COUNT(*) FROM institution_memberships
-			WHERE institution_id = $1::uuid AND role = 'admin' AND is_active = TRUE
+			SELECT COUNT(*)
+			FROM institution_memberships m
+			JOIN users u ON u.id = m.user_id
+			WHERE m.institution_id = $1::uuid
+			  AND m.role = 'admin'
+			  AND m.is_active = TRUE
+			  AND u.is_active = TRUE
 		`, session.User.InstitutionID).Scan(&activeAdmins); err != nil {
 			writeJSONError(w, http.StatusInternalServerError, "Could not verify administrator access")
 			return
