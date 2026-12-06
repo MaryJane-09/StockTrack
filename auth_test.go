@@ -143,3 +143,33 @@ func TestCookieSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestSameOriginRequest(t *testing.T) {
+	tests := []struct {
+		name       string
+		origin     string
+		fetchSite  string
+		wantResult bool
+	}{
+		{name: "same HTTPS origin", origin: "https://stockra.example.com", wantResult: true},
+		{name: "different host", origin: "https://attacker.example", wantResult: false},
+		{name: "cross-site fetch metadata", fetchSite: "cross-site", wantResult: false},
+		{name: "no origin for non-browser client", wantResult: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "https://stockra.example.com/auth/login", nil)
+			request.Header.Set("X-Forwarded-Proto", "https")
+			if test.origin != "" {
+				request.Header.Set("Origin", test.origin)
+			}
+			if test.fetchSite != "" {
+				request.Header.Set("Sec-Fetch-Site", test.fetchSite)
+			}
+			if got := sameOriginRequest(request); got != test.wantResult {
+				t.Fatalf("sameOriginRequest() = %v, want %v", got, test.wantResult)
+			}
+		})
+	}
+}
