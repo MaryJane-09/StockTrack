@@ -244,8 +244,41 @@ CREATE TRIGGER stockra_borrow_records_person_compat
 
 -- Composite keys ensure that a record cannot point across institutions,
 -- even if an application query accidentally supplies another tenant's UUID.
-DO $$
+DO $
 BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'items'::regclass
+          AND conname = 'items_institution_id_fk'
+    ) THEN
+        ALTER TABLE items
+            ADD CONSTRAINT items_institution_id_fk
+            FOREIGN KEY (institution_id)
+            REFERENCES institutions(id) ON DELETE RESTRICT;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'people'::regclass
+          AND conname = 'people_institution_id_fk'
+    ) THEN
+        ALTER TABLE people
+            ADD CONSTRAINT people_institution_id_fk
+            FOREIGN KEY (institution_id)
+            REFERENCES institutions(id) ON DELETE RESTRICT;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'borrow_records'::regclass
+          AND conname = 'borrow_records_institution_id_fk'
+    ) THEN
+        ALTER TABLE borrow_records
+            ADD CONSTRAINT borrow_records_institution_id_fk
+            FOREIGN KEY (institution_id)
+            REFERENCES institutions(id) ON DELETE RESTRICT;
+    END IF;
+
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
         WHERE conrelid = 'items'::regclass
