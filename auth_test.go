@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -334,3 +335,252 @@ func TestReserveLoginAttemptLimitsEmailAndIPPair(t *testing.T) {
 		}
 	}
 }
+
+func newStockraMigrationTestDB(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("TEST_DATABASE_URL is not set; skipping PostgreSQL migration test")
+	}
+
+	ctx := context.Background()
+	adminPool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("connect to test PostgreSQL: %v", err)
+	}
+
+	schema := fmt.Sprintf("stockra_tenant_test_%d", time.Now().UnixNano())
+	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		adminPool.Close()
+		t.Fatalf("create isolated test schema: %v", err)
+	}
+
+	config, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		_, _ = adminPool.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+		adminPool.Close()
+		t.Fatalf("parse test database URL: %v", err)
+	}
+	config.ConnConfig.RuntimeParams["search_path"] = schema
+	config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+
+	testPool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		_, _ = adminPool.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+		adminPool.Close()
+		t.Fatalf("connect to isolated test schema: %v", err)
+	}
+
+	for _, path := range []string{
+		"migrations/001_init.sql",
+		"migrations/002_student_names.sql",
+		"migrations/003_auth.sql",
+	} {
+		migration, readErr := os.ReadFile(path)
+		if readErr != nil {
+			testPool.Close()
+			_, _ = adminPool.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+			adminPool.Close()
+			t.Fatalf("read migration %s: %v", path, readErr)
+		}
+		if _, execErr := testPool.Exec(ctx, string(migration)); execErr != nil {
+			testPool.Close()
+			_, _ = adminPool.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+			adminPool.Close()
+			t.Fatalf("apply migration %s: %v", path, execErr)
+		}
+	}
+
+	t.Cleanup(func() {
+		testPool.Close()
+		_, _ = adminPool.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+		adminPool.Close()
+	})
+	return testPool
+}
+
+func TestMultiTenantMigrationPreservesExistingSchoolData(t *testing.T) {
+	db := newStockraMigrationTestDB(t)
+	ctx := context.Background()
+
+	var userID, itemID, personID string
+	if err := db.QueryRow(ctx, `
+		INSERT INTO users (full_name, email, password_hash, role)
+		VALUES ('Legacy Admin', 'legacy-admin@example.test', 'test-hash', 'admin')
+		RETURNING id::text
+	`).Scan(&userID); err != nil {
+		t.Fatalf("seed existing administrator: %v", err)
+	}
+	if err := db.QueryRow(ctx, `
+		INSERT INTO items (name, total_quantity, available_quantity)
+		VALUES ('Legacy Laptop', 12, 9)
+		RETURNING id::text
+	`).Scan(&itemID); err != nil {
+		t.Fatalf("seed existing item: %v", err)
+	}
+	if err := db.QueryRow(ctx, `
+		INSERT INTO students (name)
+		VALUES ('Legacy Student')
+		RETURNING id::text
+	`).Scan(&personID); err != nil {
+		t.Fatalf("seed existing student: %v", err)
+	}
+	if _, err := db.Exec(ctx, `
+		INSERT INTO borrow_records (student_id, item_id, quantity)
+		VALUES ($1::uuid, $2::uuid, 3)
+	`, personID, itemID); err != nil {
+		t.Fatalf("seed existing borrowing record: %v", err)
+	}
+
+	migration, err := os.ReadFile("migrations/004_multi_tenant_inventory.sql")
+	if err != nil {
+		t.Fatalf("read multi-tenant migration: %v", err)
+	}
+	if _, err := db.Exec(ctx, string(migration)); err != nil {
+		t.Fatalf("apply multi-tenant migration: %v", err)
+	}
+	// The migration is designed to be safe to retry.
+	if _, err := db.Exec(ctx, string(migration)); err != nil {
+		t.Fatalf("reapply multi-tenant migration: %v", err)
+	}
+
+	var institutionID, itemType string
+	var total, available int
+	if err := db.QueryRow(ctx, `
+		SELECT institution_id::text, item_type, total_quantity, available_quantity
+		FROM items WHERE id = $1::uuid
+	`, itemID).Scan(&institutionID, &itemType, &total, &available); err != nil {
+		t.Fatalf("read migrated item: %v", err)
+	}
+	if itemType != "asset" || total != 12 || available != 9 {
+		t.Fatalf("legacy item changed unexpectedly: type=%q total=%d available=%d", itemType, total, available)
+	}
+
+	var legacyInstitution string
+	if err := db.QueryRow(ctx, `
+		SELECT id::text FROM institutions WHERE slug = 'legacy-stockra-workspace'
+	`).Scan(&legacyInstitution); err != nil {
+		t.Fatalf("read legacy workspace: %v", err)
+	}
+	if institutionID != legacyInstitution {
+		t.Fatalf("legacy item institution = %s, want %s", institutionID, legacyInstitution)
+	}
+
+	var migratedPersonID, personName string
+	if err := db.QueryRow(ctx, `
+		SELECT id::text, name FROM people WHERE id = $1::uuid
+	`, personID).Scan(&migratedPersonID, &personName); err != nil {
+		t.Fatalf("read migrated person: %v", err)
+	}
+	if migratedPersonID != personID || personName != "Legacy Student" {
+		t.Fatalf("legacy person was not preserved: id=%s name=%q", migratedPersonID, personName)
+	}
+
+	var recordPersonID, recordInstitutionID string
+	if err := db.QueryRow(ctx, `
+		SELECT person_id::text, institution_id::text
+		FROM borrow_records WHERE item_id = $1::uuid
+	`, itemID).Scan(&recordPersonID, &recordInstitutionID); err != nil {
+		t.Fatalf("read migrated borrowing record: %v", err)
+	}
+	if recordPersonID != personID || recordInstitutionID != legacyInstitution {
+		t.Fatalf("legacy borrowing relationship was not preserved: person=%s institution=%s", recordPersonID, recordInstitutionID)
+	}
+
+	var membershipRole string
+	if err := db.QueryRow(ctx, `
+		SELECT role FROM institution_memberships
+		WHERE institution_id = $1::uuid AND user_id = $2::uuid
+	`, legacyInstitution, userID).Scan(&membershipRole); err != nil {
+		t.Fatalf("read legacy admin membership: %v", err)
+	}
+	if membershipRole != "admin" {
+		t.Fatalf("legacy administrator role = %q, want admin", membershipRole)
+	}
+}
+
+func TestOrganisationRegistrationAndTenantIsolation(t *testing.T) {
+	db := newStockraMigrationTestDB(t)
+	app := &App{DB: db}
+
+	register := func(name, email string) authUser {
+		t.Helper()
+		payload := registerInstitutionRequest{
+			InstitutionName: name,
+			InstitutionType: "business",
+			FullName:        name + " Manager",
+			Email:           email,
+			Password:        "a-strong-registration-password",
+		}
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatalf("marshal registration request: %v", err)
+		}
+		request := httptest.NewRequest(http.MethodPost, "/auth/register", strings.NewReader(string(body)))
+		request.RemoteAddr = "198.51.100.90:4567"
+		response := httptest.NewRecorder()
+		app.registerHandler(response, request)
+
+		if response.Code != http.StatusCreated {
+			t.Fatalf("register %s: status=%d body=%s", name, response.Code, response.Body.String())
+		}
+		var user authUser
+		if err := json.Unmarshal(response.Body.Bytes(), &user); err != nil {
+			t.Fatalf("decode registration response: %v", err)
+		}
+		if user.Role != "admin" || user.InstitutionID == "" {
+			t.Fatalf("registration did not create an organisation admin: %+v", user)
+		}
+		cookies := response.Result().Cookies()
+		if len(cookies) != 2 {
+			t.Fatalf("registration created %d auth cookies, want 2", len(cookies))
+		}
+		return user
+	}
+
+	first := register("Northside Office", "manager-one@example.test")
+	second := register("Greenfield Clinic", "manager-two@example.test")
+	if first.InstitutionID == second.InstitutionID {
+		t.Fatal("separate organisation registrations received the same institution ID")
+	}
+
+	for _, user := range []authUser{first, second} {
+		var membershipCount int
+		if err := db.QueryRow(context.Background(), `
+			SELECT COUNT(*) FROM institution_memberships
+			WHERE institution_id = $1::uuid AND user_id = $2::uuid AND role = 'admin'
+		`, user.InstitutionID, user.ID).Scan(&membershipCount); err != nil {
+			t.Fatalf("read organisation membership: %v", err)
+		}
+		if membershipCount != 1 {
+			t.Fatalf("organisation admin membership count=%d, want 1", membershipCount)
+		}
+	}
+
+	for _, user := range []authUser{first, second} {
+		if _, err := db.Exec(context.Background(), `
+			INSERT INTO items (institution_id, name, item_type, total_quantity, available_quantity)
+			VALUES ($1::uuid, $2, 'asset', 4, 4)
+		`, user.InstitutionID, user.InstitutionName+" Laptop"); err != nil {
+			t.Fatalf("seed item for %s: %v", user.InstitutionName, err)
+		}
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/items", nil)
+	session := authSession{User: first}
+	request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, session))
+	response := httptest.NewRecorder()
+	app.listItems(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("list first organisation items: status=%d body=%s", response.Code, response.Body.String())
+	}
+	var items []Item
+	if err := json.Unmarshal(response.Body.Bytes(), &items); err != nil {
+		t.Fatalf("decode first organisation items: %v", err)
+	}
+	if len(items) != 1 || items[0].Name != "Northside Office Laptop" {
+		t.Fatalf("first organisation saw unexpected inventory: %+v", items)
+	}
+}
+
