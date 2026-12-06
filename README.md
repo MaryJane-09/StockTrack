@@ -41,6 +41,7 @@ Start the Go server and open [http://localhost:8080](http://localhost:8080) to u
 5. In the Supabase SQL Editor, run the files in the `migrations` folder in numerical order:
    - `001_init.sql`
    - `002_student_names.sql`
+   - `003_auth.sql`
 6. Install dependencies and start the server:
 
 ```powershell
@@ -56,12 +57,13 @@ The local server starts at [http://localhost:8080](http://localhost:8080).
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection URI |
-| `APP_ENV` | Set to `production` on a hosted demo to require the demo access gate |
-| `DEMO_USERNAME` | Shared demo username required in production |
-| `DEMO_PASSWORD` | Shared demo password required in production |
+| `APP_ENV` | Set to `production` when hosted over HTTPS so authentication cookies use the Secure flag |
+| `ADMIN_BOOTSTRAP_NAME` | Full name for the first administrator; used only when no admin account exists |
+| `ADMIN_BOOTSTRAP_EMAIL` | Email address for the first administrator |
+| `ADMIN_BOOTSTRAP_PASSWORD` | Initial administrator password; must contain at least 12 characters |
 | `PORT` | HTTP port; hosting platforms such as Render provide this automatically |
 
-Never commit the real `.env` file. The repository contains only placeholders in `.env.example`.
+The bootstrap variables are ignored after an administrator account exists. Keep them private and never commit their values. Never commit the real `.env` file.
 
 ## Hosting on Render
 
@@ -84,10 +86,11 @@ go build -tags netgo -ldflags '-s -w' -o app
 5. Add these environment variables in the Render dashboard:
    - `DATABASE_URL`: your Supabase PostgreSQL connection URI.
    - `APP_ENV`: `production`.
-   - `DEMO_USERNAME`: a demo-only username.
-   - `DEMO_PASSWORD`: a long, unique demo-only password.
+   - `ADMIN_BOOTSTRAP_NAME`: the first administrator's name.
+   - `ADMIN_BOOTSTRAP_EMAIL`: the first administrator's email.
+   - `ADMIN_BOOTSTRAP_PASSWORD`: a private password with at least 12 characters.
 
-Render supplies `PORT`; the server binds to `0.0.0.0` and uses that value. In production mode, Stockra requires HTTP Basic Authentication before serving the interface or API. Share the demo credentials only with people who need to view the portfolio demo.
+Render supplies `PORT`; the server binds to `0.0.0.0` and uses that value. On first startup, Stockra creates the administrator only if the database does not already contain an admin account. After setup, the bootstrap values are ignored. Sign in through the Stockra login page; do not reuse shared demo credentials.
 
 ## Suggested demo walkthrough
 
@@ -111,6 +114,12 @@ All request and response bodies use JSON.
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/health` | Check application and database health |
+| POST | `/auth/login` | Sign in with an individual account |
+| GET | `/auth/me` | Retrieve the signed-in account |
+| POST | `/auth/logout` | Revoke the current session |
+| GET | `/api/users` | List staff accounts (admin only) |
+| POST | `/api/users` | Create a staff account (admin only) |
+| PATCH | `/api/users/{id}/status` | Enable or disable a staff account (admin only) |
 | GET | `/api/dashboard` | Retrieve dashboard totals |
 | GET | `/api/items` | List active items |
 | GET | `/api/items?search=laptop` | Search active items by name |
@@ -187,6 +196,20 @@ Both endpoints accept a positive quantity:
 
 Restocking increases total and available quantities. Removing damaged stock decreases both, and cannot remove units that are currently borrowed.
 
-## Security note
+## Accounts and permissions
 
-This MVP does not include individual user accounts or role-based authorisation. When `APP_ENV=production`, a shared HTTP Basic Authentication gate protects the interface and API routes. This is a simple portfolio-demo safeguard, not production-grade access control. Use demo-only data; do not store real student records or use this MVP for live school inventory.
+Stockra uses individual email/password accounts. There is no public registration page: the first administrator is created from the private bootstrap environment variables, and administrators create staff accounts from the Team page.
+
+| Action | Admin | Staff |
+|---|---:|---:|
+| View dashboard and inventory | Yes | Yes |
+| Register students | Yes | Yes |
+| Record borrowings and returns | Yes | Yes |
+| Add inventory items | Yes | No |
+| Restock or record damaged stock | Yes | No |
+| Archive inventory items | Yes | No |
+| Create, disable and reactivate staff accounts | Yes | No |
+
+Permissions are checked by the backend; hiding controls in the browser is only a usability layer. Passwords are stored as PBKDF2-HMAC-SHA256 hashes. Sessions use random opaque tokens stored as hashes in PostgreSQL, HttpOnly session cookies, and CSRF checks for state-changing requests. Sessions expire after 12 hours.
+
+Use HTTPS in production and keep bootstrap credentials private. This project is still an MVP; do not use it to store sensitive student information or rely on it as a fully audited school information system.
