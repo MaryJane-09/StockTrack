@@ -1,0 +1,634 @@
+package main
+
+import (
+	"context"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/mail"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const (
+	sessionCookieName = "stockra_session"
+	csrfCookieName    = "stockra_csrf"
+	sessionDuration   = 12 * time.Hour
+	passwordRounds    = 600000
+	passwordKeyLength = 32
+	minPasswordLength = 12
+	maxPasswordLength = 128
+)
+
+type authUser struct {
+	ID       string `json:"id"`
+	FullName string `json:"full_name"`
+	Email    string `json:"email"`
+	Role     string `json:"role"`
+}
+
+type staffAccount struct {
+	ID        string    `json:"id"`
+	FullName  string    `json:"full_name"`
+	Email     string    `json:"email"`
+	Role      string    `json:"role"`
+	IsActive  bool      `json:"is_active"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type authSession struct {
+	User          authUser
+	CSRFTokenHash []byte
+}
+
+type authContextKey struct{}
+
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type createStaffRequest struct {
+	FullName string `json:"full_name"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type updateStaffStatusRequest struct {
+	IsActive *bool `json:"is_active"`
+}
+
+func bootstrapAdmin(ctx context.Context, db *pgxpool.Pool) error {
+	var adminCount int
+	if err := db.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&adminCount); err != nil {
+		return fmt.Errorf("check for an existing administrator: %w", err)
+	}
+	if adminCount > 0 {
+		return nil
+	}
+
+	fullName := strings.TrimSpace(getenv("ADMIN_BOOTSTRAP_NAME"))
+	email, err := normalizeEmail(getenv("ADMIN_BOOTSTRAP_EMAIL"))
+	if err != nil {
+		return fmt.Errorf("ADMIN_BOOTSTRAP_EMAIL is invalid: %w", err)
+	}
+	password := getenv("ADMIN_BOOTSTRAP_PASSWORD")
+	if fullName == "" || email == "" || password == "" {
+		return errors.New("no administrator exists; set ADMIN_BOOTSTRAP_NAME, ADMIN_BOOTSTRAP_EMAIL, and ADMIN_BOOTSTRAP_PASSWORD to create the first administrator")
+	}
+	if err := validatePassword(password); err != nil {
+		return fmt.Errorf("ADMIN_BOOTSTRAP_PASSWORD is invalid: %w", err)
+	}
+
+	passwordHash, err := hashPassword(password)
+	if err != nil {
+		return fmt.Errorf("hash bootstrap administrator password: %w", err)
+	}
+
+	var createdID string
+	err = db.QueryRow(ctx, `
+		INSERT INTO users (full_name, email, password_hash, role)
+		VALUES ($1, $2, $3, 'admin')
+		ON CONFLICT (email) DO NOTHING
+		RETURNING id::text
+	`, fullName, email, passwordHash).Scan(&createdID)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("create bootstrap administrator: %w", err)
+	}
+
+	// Another server instance may have completed the bootstrap concurrently.
+	if err := db.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&adminCount); err != nil {
+		return fmt.Errorf("verify administrator bootstrap: %w", err)
+	}
+	if adminCount > 0 {
+		return nil
+	}
+	return errors.New("the bootstrap email already belongs to a non-admin account")
+}
+
+func getenv(key string) string {
+	return strings.TrimSpace(strings.TrimSpace(getenvRaw(key)))
+}
+
+func getenvRaw(key string) string {
+	return lookupEnvironment(key)
+}
+
+var lookupEnvironment = func(key string) string {
+	return strings.TrimSpace(strings.TrimSpace(envValue(key)))
+}
+
+var envValue = func(key string) string {
+	return ""
+}
+
+func normalizeEmail(value string) (string, error) {
+	email := strings.ToLower(strings.TrimSpace(value))
+	if email == "" {
+		return "", errors.New("email is required")
+	}
+	parsed, err := mail.ParseAddress(email)
+	if err != nil || parsed.Address != email {
+		return "", errors.New("enter a valid email address")
+	}
+	return email, nil
+}
+
+func validatePassword(password string) error {
+	if len(password) < minPasswordLength {
+		return fmt.Errorf("password must be at least %d characters", minPasswordLength)
+	}
+	if len(password) > maxPasswordLength {
+		return fmt.Errorf("password must be no more than %d characters", maxPasswordLength)
+	}
+	return nil
+}
+
+func hashPassword(password string) (string, error) {
+	if err := validatePassword(password); err != nil {
+		return "", err
+	}
+
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", fmt.Errorf("generate password salt: %w", err)
+	}
+	hash, err := pbkdf2.Key([]byte(password), salt, passwordRounds, passwordKeyLength, sha256.New)
+	if err != nil {
+		return "", fmt.Errorf("derive password hash: %w", err)
+	}
+
+	return "pbkdf2-sha256$" +
+		strconv.Itoa(passwordRounds) + "$" +
+		base64.RawURLEncoding.EncodeToString(salt) + "$" +
+		base64.RawURLEncoding.EncodeToString(hash), nil
+}
+
+func verifyPassword(password, encodedHash string) bool {
+	parts := strings.Split(encodedHash, "$")
+	if len(parts) != 4 || parts[0] != "pbkdf2-sha256" {
+		return false
+	}
+
+	iterations, err := strconv.Atoi(parts[1])
+	if err != nil || iterations < 100000 || iterations > 1000000 {
+		return false
+	}
+	salt, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil || len(salt) != 16 {
+		return false
+	}
+	expected, err := base64.RawURLEncoding.DecodeString(parts[3])
+	if err != nil || len(expected) != passwordKeyLength {
+		return false
+	}
+
+	actual, err := pbkdf2.Key([]byte(password), salt, iterations, len(expected), sha256.New)
+	if err != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare(actual, expected) == 1
+}
+
+func burnPasswordVerification(password string) {
+	_, _ = pbkdf2.Key(
+		[]byte(password),
+		[]byte("stockra-login-timing-salt"),
+		passwordRounds,
+		passwordKeyLength,
+		sha256.New,
+	)
+}
+
+func generateOpaqueToken() (string, error) {
+	value := make([]byte, 32)
+	if _, err := rand.Read(value); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(value), nil
+}
+
+func tokenHash(value string) [32]byte {
+	return sha256.Sum256([]byte(value))
+}
+
+func setAuthCookies(w http.ResponseWriter, sessionToken, csrfToken string, secure bool) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    sessionToken,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(sessionDuration.Seconds()),
+		Expires:  time.Now().Add(sessionDuration),
+	})
+	http.SetCookie(w, &http.Cookie{
+		Name:     csrfCookieName,
+		Value:    csrfToken,
+		Path:     "/",
+		HttpOnly: false,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(sessionDuration.Seconds()),
+		Expires:  time.Now().Add(sessionDuration),
+	})
+}
+
+func clearAuthCookies(w http.ResponseWriter, secure bool) {
+	for _, name := range []string{sessionCookieName, csrfCookieName} {
+		http.SetCookie(w, &http.Cookie{
+			Name:     name,
+			Value:    "",
+			Path:     "/",
+			HttpOnly: name == sessionCookieName,
+			Secure:   secure,
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   -1,
+			Expires:  time.Unix(1, 0),
+		})
+	}
+}
+
+func (app *App) createSession(w http.ResponseWriter, r *http.Request, user authUser) error {
+	sessionToken, err := generateOpaqueToken()
+	if err != nil {
+		return fmt.Errorf("generate session token: %w", err)
+	}
+	csrfToken, err := generateOpaqueToken()
+	if err != nil {
+		return fmt.Errorf("generate CSRF token: %w", err)
+	}
+
+	sessionHash := tokenHash(sessionToken)
+	csrfHash := tokenHash(csrfToken)
+	expiresAt := time.Now().Add(sessionDuration)
+
+	_, err = app.DB.Exec(r.Context(), `
+		INSERT INTO user_sessions (user_id, token_hash, csrf_token_hash, expires_at)
+		VALUES ($1::uuid, $2, $3, $4)
+	`, user.ID, sessionHash[:], csrfHash[:], expiresAt)
+	if err != nil {
+		return fmt.Errorf("save session: %w", err)
+	}
+
+	setAuthCookies(w, sessionToken, csrfToken, app.SecureCookies)
+	return nil
+}
+
+func (app *App) authMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isPublicRoute(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		cookie, err := r.Cookie(sessionCookieName)
+		if err != nil || cookie.Value == "" {
+			app.unauthorized(w, r)
+			return
+		}
+
+		sessionHash := tokenHash(cookie.Value)
+		var session authSession
+		err = app.DB.QueryRow(r.Context(), `
+			SELECT u.id::text, u.full_name, u.email, u.role, s.csrf_token_hash
+			FROM user_sessions s
+			JOIN users u ON u.id = s.user_id
+			WHERE s.token_hash = $1
+			  AND s.expires_at > NOW()
+			  AND u.is_active = TRUE
+		`, sessionHash[:]).Scan(
+			&session.User.ID,
+			&session.User.FullName,
+			&session.User.Email,
+			&session.User.Role,
+			&session.CSRFTokenHash,
+		)
+		if err != nil {
+			clearAuthCookies(w, app.SecureCookies)
+			app.unauthorized(w, r)
+			return
+		}
+
+		if requiresCSRF(r.Method) {
+			csrfCookie, cookieErr := r.Cookie(csrfCookieName)
+			headerToken := r.Header.Get("X-CSRF-Token")
+			if cookieErr != nil || !validCSRFToken(csrfCookie.Value, headerToken, session.CSRFTokenHash) {
+				writeJSONError(w, http.StatusForbidden, "Your session security check failed. Refresh the page and try again.")
+				return
+			}
+		}
+
+		_, _ = app.DB.Exec(r.Context(), `
+			UPDATE user_sessions SET last_seen_at = NOW()
+			WHERE token_hash = $1
+		`, sessionHash[:])
+
+		ctx := context.WithValue(r.Context(), authContextKey{}, session)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func isPublicRoute(path string) bool {
+	return path == "/login" ||
+		path == "/auth/login" ||
+		path == "/health" ||
+		strings.HasPrefix(path, "/assets/")
+}
+
+func requiresCSRF(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	default:
+		return true
+	}
+}
+
+func validCSRFToken(cookieToken, headerToken string, expectedHash []byte) bool {
+	if cookieToken == "" || headerToken == "" ||
+		subtle.ConstantTimeCompare([]byte(cookieToken), []byte(headerToken)) != 1 {
+		return false
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(headerToken)
+	if err != nil || len(decoded) != 32 || len(expectedHash) != 32 {
+		return false
+	}
+	actualHash := tokenHash(headerToken)
+	return subtle.ConstantTimeCompare(actualHash[:], expectedHash) == 1
+}
+
+func (app *App) unauthorized(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/auth/") {
+		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+func currentAuthSession(r *http.Request) (authSession, bool) {
+	session, ok := r.Context().Value(authContextKey{}).(authSession)
+	return session, ok
+}
+
+func (app *App) adminOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		session, ok := currentAuthSession(r)
+		if !ok {
+			writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+			return
+		}
+		if session.User.Role != "admin" {
+			writeJSONError(w, http.StatusForbidden, "Administrator permission is required")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (app *App) loginPageHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeFile(w, r, "web/login.html")
+}
+
+func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+
+	var input loginRequest
+	if err := decodeJSONBody(w, r, &input); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Invalid login request")
+		return
+	}
+	email, err := normalizeEmail(input.Email)
+	if err != nil || len(input.Password) == 0 || len(input.Password) > maxPasswordLength {
+		burnPasswordVerification(input.Password)
+		writeJSONError(w, http.StatusUnauthorized, "Email or password is incorrect")
+		return
+	}
+
+	var user authUser
+	var passwordHash string
+	var isActive bool
+	err = app.DB.QueryRow(r.Context(), `
+		SELECT id::text, full_name, email, role, password_hash, is_active
+		FROM users
+		WHERE email = $1
+	`, email).Scan(
+		&user.ID,
+		&user.FullName,
+		&user.Email,
+		&user.Role,
+		&passwordHash,
+		&isActive,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		burnPasswordVerification(input.Password)
+		writeJSONError(w, http.StatusUnauthorized, "Email or password is incorrect")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not sign in")
+		return
+	}
+	if !verifyPassword(input.Password, passwordHash) || !isActive {
+		writeJSONError(w, http.StatusUnauthorized, "Email or password is incorrect")
+		return
+	}
+
+	if err := app.createSession(w, r, user); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not create a secure session")
+		return
+	}
+	writeJSON(w, http.StatusOK, user)
+}
+
+func (app *App) meHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	session, ok := currentAuthSession(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
+	writeJSON(w, http.StatusOK, session.User)
+}
+
+func (app *App) logoutHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
+		hash := tokenHash(cookie.Value)
+		if _, err := app.DB.Exec(r.Context(), `DELETE FROM user_sessions WHERE token_hash = $1`, hash[:]); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not sign out")
+			return
+		}
+	}
+	clearAuthCookies(w, app.SecureCookies)
+	writeJSON(w, http.StatusOK, map[string]string{"message": "Signed out"})
+}
+
+func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		w.Header().Set("Allow", "GET, POST")
+		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+
+	if r.Method == http.MethodGet {
+		rows, err := app.DB.Query(r.Context(), `
+			SELECT id::text, full_name, email, role, is_active, created_at
+			FROM users
+			WHERE role = 'staff'
+			ORDER BY created_at DESC
+		`)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not retrieve staff accounts")
+			return
+		}
+		defer rows.Close()
+
+		accounts := make([]staffAccount, 0)
+		for rows.Next() {
+			var account staffAccount
+			if err := rows.Scan(
+				&account.ID,
+				&account.FullName,
+				&account.Email,
+				&account.Role,
+				&account.IsActive,
+				&account.CreatedAt,
+			); err != nil {
+				writeJSONError(w, http.StatusInternalServerError, "Could not read staff accounts")
+				return
+			}
+			accounts = append(accounts, account)
+		}
+		if err := rows.Err(); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not read staff accounts")
+			return
+		}
+		writeJSON(w, http.StatusOK, accounts)
+		return
+	}
+
+	var input createStaffRequest
+	if err := decodeJSONBody(w, r, &input); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Invalid staff account request")
+		return
+	}
+	input.FullName = strings.TrimSpace(input.FullName)
+	email, err := normalizeEmail(input.Email)
+	if input.FullName == "" || err != nil {
+		writeJSONError(w, http.StatusBadRequest, "A full name and valid email address are required")
+		return
+	}
+	if err := validatePassword(input.Password); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	session, ok := currentAuthSession(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
+	passwordHash, err := hashPassword(input.Password)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not secure the new account password")
+		return
+	}
+
+	var account staffAccount
+	err = app.DB.QueryRow(r.Context(), `
+		INSERT INTO users (full_name, email, password_hash, role, created_by)
+		VALUES ($1, $2, $3, 'staff', $4::uuid)
+		ON CONFLICT (email) DO NOTHING
+		RETURNING id::text, full_name, email, role, is_active, created_at
+	`, input.FullName, email, passwordHash, session.User.ID).Scan(
+		&account.ID,
+		&account.FullName,
+		&account.Email,
+		&account.Role,
+		&account.IsActive,
+		&account.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeJSONError(w, http.StatusConflict, "An account with that email address already exists")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not create staff account")
+		return
+	}
+	writeJSON(w, http.StatusCreated, account)
+}
+
+func (app *App) updateStaffStatusHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		w.Header().Set("Allow", http.MethodPatch)
+		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	userID := r.PathValue("id")
+	if !isValidUUID(userID) {
+		writeJSONError(w, http.StatusBadRequest, "A valid user UUID is required")
+		return
+	}
+
+	var input updateStaffStatusRequest
+	if err := decodeJSONBody(w, r, &input); err != nil || input.IsActive == nil {
+		writeJSONError(w, http.StatusBadRequest, "Provide an is_active value")
+		return
+	}
+
+	var account staffAccount
+	err := app.DB.QueryRow(r.Context(), `
+		UPDATE users
+		SET is_active = $1, updated_at = NOW()
+		WHERE id = $2::uuid AND role = 'staff'
+		RETURNING id::text, full_name, email, role, is_active, created_at
+	`, *input.IsActive, userID).Scan(
+		&account.ID,
+		&account.FullName,
+		&account.Email,
+		&account.Role,
+		&account.IsActive,
+		&account.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeJSONError(w, http.StatusNotFound, "Staff account not found")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not update staff account")
+		return
+	}
+	writeJSON(w, http.StatusOK, account)
+}
