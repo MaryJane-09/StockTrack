@@ -37,7 +37,7 @@ Start the Go server and open [http://localhost:8080](http://localhost:8080) to u
 1. Install Go.
 2. Create a Supabase project and obtain its PostgreSQL Session Pooler URI.
 3. Copy `.env.example` to `.env`.
-4. Set `DATABASE_URL` in `.env` to your private connection URI.
+4. Set `DATABASE_URL` in `.env` to your private connection URI. If this database does not yet have an administrator, also set `ADMIN_BOOTSTRAP_NAME`, `ADMIN_BOOTSTRAP_EMAIL`, and a private `ADMIN_BOOTSTRAP_PASSWORD` of at least 12 characters.
 5. In the Supabase SQL Editor, run the files in the `migrations` folder in numerical order:
    - `001_init.sql`
    - `002_student_names.sql`
