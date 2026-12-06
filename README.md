@@ -211,6 +211,6 @@ Stockra uses individual email/password accounts. There is no public registration
 | Archive inventory items | Yes | No |
 | Create, disable and reactivate staff accounts | Yes | No |
 
-Permissions are checked by the backend; hiding controls in the browser is only a usability layer. Passwords are stored as PBKDF2-HMAC-SHA256 hashes. Sessions use random opaque tokens stored as hashes in PostgreSQL, HttpOnly session cookies, and CSRF checks for state-changing requests. Sessions expire after 12 hours.
+Permissions are checked by the backend; hiding controls in the browser is only a usability layer. Passwords are stored as PBKDF2-HMAC-SHA256 hashes. Sessions use random opaque tokens stored as hashes in PostgreSQL, HttpOnly session cookies, and CSRF checks for state-changing requests. Sessions expire after 12 hours. Sign-in requests are throttled after 10 failed attempts for an email address within a 15-minute window. Users can change their own password; doing so revokes all existing sessions.
 
 Use HTTPS in production and keep bootstrap credentials private. This project is still an MVP; do not use it to store sensitive student information or rely on it as a fully audited school information system.
