@@ -692,6 +692,15 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	// The migration trigger creates this account's membership in the
+	// transaction-local institution context rather than the legacy workspace.
+	if _, err := tx.Exec(r.Context(), `
+		SELECT set_config('stockra.membership_institution_id', $1, TRUE)
+	`, session.User.InstitutionID); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not assign account to this organisation")
+		return
+	}
+
 	var account staffAccount
 	err = tx.QueryRow(r.Context(), `
 		INSERT INTO users (full_name, email, password_hash, role, is_active, created_by)
@@ -710,15 +719,6 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Could not create account")
-		return
-	}
-
-	_, err = tx.Exec(r.Context(), `
-		INSERT INTO institution_memberships (institution_id, user_id, role, created_by)
-		VALUES ($1::uuid, $2::uuid, $3, $4::uuid)
-	`, session.User.InstitutionID, account.ID, input.Role, session.User.ID)
-	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not assign account to this organisation")
 		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
