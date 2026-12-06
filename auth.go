@@ -625,8 +625,15 @@ func (app *App) updateStaffStatusHandler(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	tx, err := app.DB.Begin(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not start staff account update")
+		return
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
 	var account staffAccount
-	err := app.DB.QueryRow(r.Context(), `
+	err = tx.QueryRow(r.Context(), `
 		UPDATE users
 		SET is_active = $1, updated_at = NOW()
 		WHERE id = $2::uuid AND role = 'staff'
@@ -645,6 +652,17 @@ func (app *App) updateStaffStatusHandler(w http.ResponseWriter, r *http.Request)
 	}
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Could not update staff account")
+		return
+	}
+
+	if !*input.IsActive {
+		if _, err := tx.Exec(r.Context(), `DELETE FROM user_sessions WHERE user_id = $1::uuid`, userID); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not revoke the staff account sessions")
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not complete staff account update")
 		return
 	}
 	writeJSON(w, http.StatusOK, account)
