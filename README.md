@@ -117,6 +117,7 @@ All request and response bodies use JSON.
 | POST | `/auth/login` | Sign in with an individual account |
 | GET | `/auth/me` | Retrieve the signed-in account |
 | POST | `/auth/logout` | Revoke the current session |
+| POST | `/auth/password` | Change the signed-in account password and revoke all sessions |
 | GET | `/api/users` | List staff accounts (admin only) |
 | POST | `/api/users` | Create a staff account (admin only) |
 | PATCH | `/api/users/{id}/status` | Enable or disable a staff account (admin only) |
