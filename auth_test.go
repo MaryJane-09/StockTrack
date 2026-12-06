@@ -2,7 +2,14 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -179,5 +186,144 @@ func TestRoutesRegisterWithoutPatternConflicts(t *testing.T) {
 	handler := app.routes()
 	if handler == nil {
 		t.Fatal("routes() returned a nil handler")
+	}
+}
+
+func TestRequestClientIP(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "https://stockra.example.com/auth/login", nil)
+	request.RemoteAddr = "198.51.100.20:4567"
+	request.Header.Set("X-Forwarded-For", "203.0.113.15, 198.51.100.20")
+
+	if got := requestClientIP(request, false); got != "198.51.100.20" {
+		t.Fatalf("without a trusted proxy, client IP = %q, want socket address", got)
+	}
+	if got := requestClientIP(request, true); got != "203.0.113.15" {
+		t.Fatalf("with a trusted proxy, client IP = %q, want first forwarded address", got)
+	}
+
+	request.Header.Set("X-Forwarded-For", "not-an-ip, 198.51.100.20")
+	if got := requestClientIP(request, true); got != "198.51.100.20" {
+		t.Fatalf("invalid forwarded IP should fall back to socket address, got %q", got)
+	}
+}
+
+func newAuthRateLimitTestDB(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("TEST_DATABASE_URL is not set; skipping PostgreSQL integration test")
+	}
+
+	ctx := context.Background()
+	adminPool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("connect to test PostgreSQL: %v", err)
+	}
+
+	schema := fmt.Sprintf("stockra_auth_test_%d", time.Now().UnixNano())
+	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		adminPool.Close()
+		t.Fatalf("create isolated test schema: %v", err)
+	}
+
+	config, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		_, _ = adminPool.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+		adminPool.Close()
+		t.Fatalf("parse test database URL: %v", err)
+	}
+	config.ConnConfig.RuntimeParams["search_path"] = schema
+	config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+
+	testPool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		_, _ = adminPool.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+		adminPool.Close()
+		t.Fatalf("connect to isolated test schema: %v", err)
+	}
+
+	migration, err := os.ReadFile("migrations/003_auth.sql")
+	if err != nil {
+		testPool.Close()
+		_, _ = adminPool.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+		adminPool.Close()
+		t.Fatalf("read authentication migration: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, string(migration)); err != nil {
+		testPool.Close()
+		_, _ = adminPool.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+		adminPool.Close()
+		t.Fatalf("apply authentication migration to test schema: %v", err)
+	}
+
+	t.Cleanup(func() {
+		testPool.Close()
+		_, _ = adminPool.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+		adminPool.Close()
+	})
+	return testPool
+}
+
+func TestReserveLoginAttemptLimitsConcurrentRequests(t *testing.T) {
+	db := newAuthRateLimitTestDB(t)
+	app := &App{DB: db}
+	const requests = 100
+	const ipLimit = loginIPAttemptLimit
+
+	var wait sync.WaitGroup
+	var mutex sync.Mutex
+	allowed := 0
+	limited := 0
+	failures := make([]error, 0)
+
+	for i := 0; i < requests; i++ {
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			blocked, err := app.reserveLoginAttempt(
+				context.Background(),
+				fmt.Sprintf("staff-%d@example.test", index),
+				"203.0.113.44",
+			)
+			mutex.Lock()
+			defer mutex.Unlock()
+			if err != nil {
+				failures = append(failures, err)
+			} else if blocked {
+				limited++
+			} else {
+				allowed++
+			}
+		}(i)
+	}
+	wait.Wait()
+
+	if len(failures) > 0 {
+		t.Fatalf("reserveLoginAttempt() errors: %v", failures)
+	}
+	if allowed != ipLimit || limited != requests-ipLimit {
+		t.Fatalf("concurrent reservations: allowed=%d limited=%d; want allowed=%d limited=%d",
+			allowed, limited, ipLimit, requests-ipLimit)
+	}
+}
+
+func TestReserveLoginAttemptLimitsEmailAndIPPair(t *testing.T) {
+	db := newAuthRateLimitTestDB(t)
+	app := &App{DB: db}
+
+	for attempt := 1; attempt <= loginAttemptLimit+2; attempt++ {
+		blocked, err := app.reserveLoginAttempt(
+			context.Background(),
+			"staff@example.test",
+			"198.51.100.77",
+		)
+		if err != nil {
+			t.Fatalf("attempt %d: reserveLoginAttempt() error = %v", attempt, err)
+		}
+		wantBlocked := attempt > loginAttemptLimit
+		if blocked != wantBlocked {
+			t.Fatalf("attempt %d: blocked=%v, want %v", attempt, blocked, wantBlocked)
+		}
 	}
 }
