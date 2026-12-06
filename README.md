@@ -22,6 +22,16 @@ A small inventory management application for schools and organisations.
 
 Borrowing is only allowed when at least 3 units will remain available. Exactly 3 remaining units is allowed. Low stock means 3 or fewer available units; zero is reported as out of stock.
 
+## Frontend
+
+The frontend is built with plain HTML, CSS, and JavaScript and is served by the Go application. No separate Node.js or frontend development server is required.
+
+- `web/index.html` contains the application structure.
+- `web/assets/styles.css` contains the responsive dashboard styling.
+- `web/assets/app.js` handles navigation, forms, and API requests.
+
+Start the Go server and open [http://localhost:8080](http://localhost:8080) to use the interface.
+
 ## Setup
 
 1. Install Go.
