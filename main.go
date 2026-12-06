@@ -1,18 +1,18 @@
 package main
 
 import (
-	"fmt"
+	"errors"
 	"log"
 	"net/http"
+	"time"
+
 	"github.com/joho/godotenv"
 )
 
 func main() {
-	mux := http.NewServeMux()
-
-	if err := godotenv.Load(); err != nil {
-		log.Println("No .env file found; checking environment variables")
-	}
+	// Load local development settings. In deployment, DATABASE_URL
+	// should be provided by the hosting platform's environment.
+	_ = godotenv.Load()
 
 	dbPool, err := connectDB()
 	if err != nil {
@@ -20,36 +20,17 @@ func main() {
 	}
 	defer dbPool.Close()
 
-	mux.HandleFunc("/", homeHandler)
-	mux.HandleFunc("/health", healthHandler)
+	app := &App{DB: dbPool}
+
+	server := &http.Server{
+		Addr:              ":8080",
+		Handler:           app.routes(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
 
 	log.Println("StockTrack running at http://localhost:8080")
 
-	if err := http.ListenAndServe(":8080", mux); err != nil {
-		log.Fatal(err)
+	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal("HTTP server failed: ", err)
 	}
-}
-
-func homeHandler(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
-		http.NotFound(w, r)
-		return
-	}
-
-	if r.Method != http.MethodGet {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	fmt.Fprintln(w, "Welcome to StockTrack")
-}
-
-func healthHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-	fmt.Fprintln(w, "OK")
 }
