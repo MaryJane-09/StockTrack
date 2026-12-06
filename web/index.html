@@ -58,7 +58,7 @@
               <strong id="account-name">Loading account…</strong>
               <span id="account-role"> </span>
             </div>
-            <button class="logout-button" id="change-password-button" type="button">Password</button>
+            <button class="logout-button" id="change-password-button" data-open-dialog="change-password-dialog" type="button">Password</button>
             <button class="logout-button" id="logout-button" type="button">Sign out</button>
           </div>
           <span class="connection-pill" id="connection-status"><span class="connection-dot"></span>Connecting</span>
@@ -273,7 +273,7 @@
       <input class="form-control" id="staff-email" name="email" type="email" placeholder="name@example.com" maxlength="254" autocomplete="email" required>
       <label class="field-label" for="staff-password">Temporary password</label>
       <input class="form-control" id="staff-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
-      <p class="field-hint">Use at least 12 characters. Share the temporary password securely and ask the staff member to change it when that feature is available.</p>
+      <p class="field-hint">Use at least 12 characters. Staff can change this password from their account after signing in.</p>
       <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Create account</button></div>
     </form>
   </dialog>
