@@ -502,6 +502,13 @@ func TestMultiTenantMigrationPreservesExistingSchoolData(t *testing.T) {
 
 func TestOrganisationRegistrationAndTenantIsolation(t *testing.T) {
 	db := newStockraMigrationTestDB(t)
+	migration, err := os.ReadFile("migrations/004_multi_tenant_inventory.sql")
+	if err != nil {
+		t.Fatalf("read multi-tenant migration: %v", err)
+	}
+	if _, err := db.Exec(context.Background(), string(migration)); err != nil {
+		t.Fatalf("apply multi-tenant migration before registration: %v", err)
+	}
 	app := &App{DB: db}
 
 	register := func(name, email string) authUser {
