@@ -632,6 +632,17 @@ func TestOrganisationRegistrationAndTenantIsolation(t *testing.T) {
 
 	first := register("Northside Office", "manager-one@example.test")
 	second := register("Greenfield Clinic", "manager-two@example.test")
+
+	// Rerunning the migration after tenant registration must not attach either
+	// new organisation's Admin to the legacy Stockra workspace.
+	migration, err := os.ReadFile("migrations/004_multi_tenant_inventory.sql")
+	if err != nil {
+		t.Fatalf("read repeat multi-tenant migration: %v", err)
+	}
+	if _, err := db.Exec(context.Background(), string(migration)); err != nil {
+		t.Fatalf("reapply multi-tenant migration after tenant registration: %v", err)
+	}
+
 	if first.InstitutionID == second.InstitutionID {
 		t.Fatal("separate organisation registrations received the same institution ID")
 	}
