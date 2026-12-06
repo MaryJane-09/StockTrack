@@ -1,7 +1,8 @@
 const state = {
   items: [],
-  students: [],
+  people: [],
   records: [],
+  stockIssues: [],
   users: [],
   dashboard: {},
   currentUser: null,
@@ -124,8 +125,9 @@ function itemRow(item, withActions) {
       '<button class="table-action danger" type="button" data-archive-id="' + escapeHTML(item.id) + '"' + (borrowed ? ' disabled title="All borrowed units must be returned first"' : '') + '>Archive</button>' +
     '</div>'
   ) : '';
+  const typeLabel = item.item_type === 'stock' ? 'Consumable stock' : 'Reusable asset';
   return '<tr>' +
-    '<td><div class="item-cell"><span class="item-avatar">' + escapeHTML(initials(item.name)) + '</span><div class="item-copy"><strong>' + name + '</strong><span>Inventory item</span></div></div></td>' +
+    '<td><div class="item-cell"><span class="item-avatar">' + escapeHTML(initials(item.name)) + '</span><div class="item-copy"><strong>' + name + '</strong><span>' + typeLabel + '</span></div></div></td>' +
     '<td>' + Number(item.total_quantity) + '</td>' +
     '<td><strong>' + Number(item.available_quantity) + '</strong></td>' +
     '<td><span class="status-pill ' + statusClass(item.stock_status) + '">' + statusLabel(item.stock_status) + '</span></td>' +
@@ -138,11 +140,11 @@ function inventoryCard(item) {
   const itemId = escapeHTML(item.id);
   return '<article class="inventory-mobile-card">' +
     '<div class="inventory-mobile-card-heading">' +
-      '<div class="item-cell"><span class="item-avatar">' + escapeHTML(initials(item.name)) + '</span><div class="item-copy"><strong>' + escapeHTML(item.name) + '</strong><span>Inventory item</span></div></div>' +
+      '<div class="item-cell"><span class="item-avatar">' + escapeHTML(initials(item.name)) + '</span><div class="item-copy"><strong>' + escapeHTML(item.name) + '</strong><span>' + (item.item_type === 'stock' ? 'Consumable stock' : 'Reusable asset') + '</span></div></div>' +
       '<span class="status-pill ' + statusClass(item.stock_status) + '">' + statusLabel(item.stock_status) + '</span>' +
     '</div>' +
     '<div class="inventory-mobile-metrics">' +
-      '<div class="inventory-mobile-metric"><span>Total stock</span><strong>' + Number(item.total_quantity) + '</strong></div>' +
+      '<div class="inventory-mobile-metric"><span>' + (item.item_type === 'stock' ? 'On hand' : 'Total assets') + '</span><strong>' + Number(item.total_quantity) + '</strong></div>' +
       '<div class="inventory-mobile-metric"><span>Available</span><strong>' + Number(item.available_quantity) + '</strong></div>' +
     '</div>' +
     (isAdmin() ? (
@@ -191,37 +193,37 @@ function renderDashboard() {
   $('#overview-activity').innerHTML = activeRecords.length
     ? activeRecords.map(function (record) {
         return '<div class="activity-item">' +
-          '<span class="activity-avatar">' + escapeHTML(initials(record.student_name)) + '</span>' +
-          '<div class="activity-copy"><strong>' + escapeHTML(record.student_name) + '</strong><span>' + escapeHTML(record.item_name) + ' · ' + formatDate(record.borrowed_at) + '</span></div>' +
+          '<span class="activity-avatar">' + escapeHTML(initials(record.person_name)) + '</span>' +
+          '<div class="activity-copy"><strong>' + escapeHTML(record.person_name) + '</strong><span>' + escapeHTML(record.item_name) + ' · ' + formatDate(record.borrowed_at) + '</span></div>' +
           '<span class="activity-quantity">' + Number(record.outstanding_quantity) + ' out</span>' +
         '</div>';
       }).join('')
     : '<div class="table-message">No items are currently on loan.</div>';
 }
 
-function renderStudents() {
-  $('#student-count').textContent = state.students.length + (state.students.length === 1 ? ' student' : ' students');
-  $('#students-table-body').innerHTML = state.students.length
-    ? state.students.map(function (student) {
-        return '<tr><td><div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(student.name)) + '</span><strong>' + escapeHTML(student.name) + '</strong></div></td><td><span class="status-pill status-in-stock">Registered</span></td></tr>';
+function renderPeople() {
+  $('#people-count').textContent = state.people.length + (state.people.length === 1 ? ' person' : ' people');
+  $('#people-table-body').innerHTML = state.people.length
+    ? state.people.map(function (person) {
+        return '<tr><td><div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(person.name)) + '</span><strong>' + escapeHTML(person.name) + '</strong></div></td><td><span class="status-pill status-in-stock">Registered</span></td></tr>';
       }).join('')
-    : '<tr><td colspan="2" class="table-message">No students registered yet. Register a student before recording a borrowing.</td></tr>';
+    : '<tr><td colspan="2" class="table-message">No people added yet. Add a person before recording an asset assignment or stock issue.</td></tr>';
 }
 
 function renderStaffAccounts() {
-  $('#staff-count').textContent = state.users.length + (state.users.length === 1 ? ' staff account' : ' staff accounts');
+  $('#staff-count').textContent = state.users.length + (state.users.length === 1 ? ' account' : ' accounts');
   $('#staff-table-body').innerHTML = state.users.length
     ? state.users.map(function (user) {
         const active = Boolean(user.is_active);
         return '<tr>' +
-          '<td><div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(user.full_name)) + '</span><strong>' + escapeHTML(user.full_name) + '</strong></div></td>' +
+          '<td><div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(user.full_name)) + '</span><div><strong>' + escapeHTML(user.full_name) + '</strong><div class="staff-role-label">' + (user.role === 'admin' ? 'Administrator' : 'Staff') + '</div></div></div></td>' +
           '<td>' + escapeHTML(user.email) + '</td>' +
           '<td><span class="status-pill ' + (active ? 'status-in-stock' : 'status-out-of-stock') + '">' + (active ? 'Active' : 'Disabled') + '</span></td>' +
           '<td>' + escapeHTML(formatDate(user.created_at)) + '</td>' +
           '<td class="align-right"><button class="table-action' + (active ? ' danger' : '') + '" type="button" data-staff-status-id="' + escapeHTML(user.id) + '" data-active="' + String(active) + '">' + (active ? 'Disable' : 'Reactivate') + '</button></td>' +
         '</tr>';
       }).join('')
-    : '<tr><td colspan="5" class="table-message">No staff accounts yet. Create an account for someone who helps manage borrowing.</td></tr>';
+    : '<tr><td colspan="5" class="table-message">No accounts yet. Add an administrator or staff member to this organisation.</td></tr>';
 }
 
 function borrowingCard(record) {
@@ -235,7 +237,7 @@ function borrowingCard(record) {
     : '';
   return '<article class="borrowing-mobile-card">' +
     '<div class="borrowing-mobile-top">' +
-      '<div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(record.student_name)) + '</span><strong>' + escapeHTML(record.student_name) + '</strong></div>' +
+      '<div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(record.person_name)) + '</span><strong>' + escapeHTML(record.person_name) + '</strong></div>' +
       status +
     '</div>' +
     '<div class="borrowing-mobile-item"><span>ITEM</span><strong>' + escapeHTML(record.item_name) + '</strong></div>' +
@@ -267,7 +269,7 @@ function renderBorrowing() {
           ? '<button class="table-action" type="button" data-return-id="' + escapeHTML(record.id) + '" data-outstanding="' + outstanding + '">Record return</button>'
           : '';
         return '<tr>' +
-          '<td><div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(record.student_name)) + '</span><strong>' + escapeHTML(record.student_name) + '</strong></div></td>' +
+          '<td><div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(record.person_name)) + '</span><strong>' + escapeHTML(record.person_name) + '</strong></div></td>' +
           '<td>' + escapeHTML(record.item_name) + '</td>' +
           '<td>' + Number(record.quantity) + '</td>' +
           '<td>' + Number(record.returned_quantity) + '</td>' +
@@ -288,23 +290,27 @@ async function refreshData() {
     const requests = [
       apiRequest('/api/dashboard'),
       apiRequest('/api/items'),
-      apiRequest('/api/students'),
-      apiRequest('/api/borrow-records')
+      apiRequest('/api/people'),
+      apiRequest('/api/borrow-records'),
+      apiRequest('/api/stock-issues')
     ];
     if (isAdmin()) requests.push(apiRequest('/api/users'));
 
     const results = await Promise.all(requests);
     state.dashboard = results[0] || {};
     state.items = results[1] || [];
-    state.students = results[2] || [];
+    state.people = results[2] || [];
     state.records = results[3] || [];
-    state.users = isAdmin() ? (results[4] || []) : [];
+    state.stockIssues = results[4] || [];
+    state.users = isAdmin() ? (results[5] || []) : [];
     renderDashboard();
     renderInventory();
-    renderStudents();
+    renderPeople();
     renderBorrowing();
+    renderStockIssues();
     if (isAdmin()) renderStaffAccounts();
     populateBorrowOptions();
+    populateStockIssueOptions();
     $('#connection-status').classList.remove('is-offline');
     $('#connection-status').innerHTML = '<span class="connection-dot"></span>Connected';
   } catch (error) {
@@ -315,41 +321,43 @@ async function refreshData() {
 }
 
 function populateBorrowOptions() {
-  const studentSelect = $('#borrow-student');
+  const personSelect = $('#borrow-person');
   const itemSelect = $('#borrow-item');
-  studentSelect.innerHTML = '<option value="">Select a student</option>' + state.students.map(function (student) {
-    return '<option value="' + escapeHTML(student.id) + '">' + escapeHTML(student.name) + '</option>';
+  personSelect.innerHTML = '<option value="">Select a person</option>' + state.people.map(function (person) {
+    return '<option value="' + escapeHTML(person.id) + '">' + escapeHTML(person.name) + '</option>';
   }).join('');
-  const eligibleItems = state.items.filter(function (item) { return Number(item.available_quantity) > 3; });
-  itemSelect.innerHTML = '<option value="">Select an item</option>' + eligibleItems.map(function (item) {
+  const eligibleItems = state.items.filter(function (item) {
+    return item.item_type === 'asset' && Number(item.available_quantity) > 0;
+  });
+  itemSelect.innerHTML = '<option value="">Select an asset</option>' + eligibleItems.map(function (item) {
     return '<option value="' + escapeHTML(item.id) + '" data-available="' + Number(item.available_quantity) + '">' + escapeHTML(item.name) + ' — ' + Number(item.available_quantity) + ' available</option>';
   }).join('');
-  if (!state.students.length) {
-    studentSelect.innerHTML = '<option value="">Register a student first</option>';
+  if (!state.people.length) {
+    personSelect.innerHTML = '<option value="">Add a person first</option>';
   }
   if (!eligibleItems.length) {
-    itemSelect.innerHTML = '<option value="">No items currently eligible to borrow</option>';
+    itemSelect.innerHTML = '<option value="">No reusable assets currently available</option>';
   }
   updateBorrowQuantityLimit();
 }
 
 function updateBorrowQuantityLimit() {
-  const studentSelect = $('#borrow-student');
+  const personSelect = $('#borrow-person');
   const itemSelect = $('#borrow-item');
   const selected = itemSelect.selectedOptions[0];
   const available = selected ? Number(selected.dataset.available || 0) : 0;
-  const maxBorrow = Math.max(0, available - 3);
+  const maxBorrow = available;
   const quantity = $('#borrow-quantity');
   quantity.max = String(Math.max(1, maxBorrow));
   if (maxBorrow > 0 && Number(quantity.value) > maxBorrow) quantity.value = String(maxBorrow);
   $('#borrow-stock-hint').textContent = available
-    ? available + ' units available. Maximum borrow: ' + maxBorrow + '. Keep at least 3 units in stock.'
-    : 'Choose an item to see borrowing availability.';
-  const studentName = studentSelect.value ? studentSelect.selectedOptions[0].textContent : '';
+    ? available + ' reusable assets available. Maximum assignment: ' + maxBorrow + '.'
+    : 'Choose an asset to see availability.';
+  const personName = personSelect.value ? personSelect.selectedOptions[0].textContent : '';
   const itemName = selected && itemSelect.value ? selected.textContent.split(' — ')[0] : '';
-  $('#borrow-selection-summary').textContent = studentName && itemName
-    ? 'Borrowing for ' + studentName + ' · ' + itemName
-    : 'Select a student and an item to review this borrowing.';
+  $('#borrow-selection-summary').textContent = personName && itemName
+    ? 'Assigning to ' + personName + ' · ' + itemName
+    : 'Select a person and asset to review this assignment.';
   const quantityHasValue = quantity.value.trim() !== '';
   const currentQuantity = Number(quantity.value);
   $('#borrow-quantity-error').textContent = selected && quantityHasValue &&
@@ -358,6 +366,37 @@ function updateBorrowQuantityLimit() {
     : '';
 }
 
+
+function renderStockIssues() {
+  const body = $('#stock-issues-table-body');
+  body.innerHTML = state.stockIssues.length
+    ? state.stockIssues.map(function (issue) {
+        return '<tr>' +
+          '<td><strong>' + escapeHTML(issue.item_name) + '</strong></td>' +
+          '<td>' + escapeHTML(issue.person_name || 'Unassigned') + '</td>' +
+          '<td>' + Number(issue.quantity) + '</td>' +
+          '<td>' + escapeHTML(issue.notes || '—') + '</td>' +
+          '<td>' + escapeHTML(formatDateTime(issue.issued_at)) + '</td>' +
+        '</tr>';
+      }).join('')
+    : '<tr><td colspan="5" class="table-message">No stock has been issued yet.</td></tr>';
+}
+
+function populateStockIssueOptions() {
+  const itemSelect = $('#stock-issue-item');
+  const personSelect = $('#stock-issue-person');
+  const stockItems = state.items.filter(function (item) {
+    return item.item_type === 'stock' && Number(item.available_quantity) > 0;
+  });
+  itemSelect.innerHTML = '<option value="">Select consumable stock</option>' + stockItems.map(function (item) {
+    return '<option value="' + escapeHTML(item.id) + '" data-available="' + Number(item.available_quantity) + '">' +
+      escapeHTML(item.name) + ' — ' + Number(item.available_quantity) + ' on hand</option>';
+  }).join('');
+  personSelect.innerHTML = '<option value="">No specific recipient</option>' + state.people.map(function (person) {
+    return '<option value="' + escapeHTML(person.id) + '">' + escapeHTML(person.name) + '</option>';
+  }).join('');
+  if (!stockItems.length) itemSelect.innerHTML = '<option value="">No consumable stock available</option>';
+}
 
 function applyRoleVisibility() {
   $$('[data-admin-only]').forEach(function (element) {
@@ -371,17 +410,20 @@ function renderCurrentUser() {
   if (!state.currentUser) return;
   $('#account-name').textContent = state.currentUser.full_name;
   $('#account-role').textContent = state.currentUser.role === 'admin' ? 'Administrator' : 'Staff';
+  $('#workspace-name').textContent = state.currentUser.institution_name || 'Organisation workspace';
+  $('#workspace-type').textContent = state.currentUser.institution_type || 'Inventory workspace';
   applyRoleVisibility();
 }
 
 function showView(view) {
   if (view === 'team' && !isAdmin()) view = 'overview';
   const names = {
-    overview: ['Overview', 'YOUR WORKSPACE', 'Good to see you.', 'Here is what is happening across your inventory today.'],
-    inventory: ['Inventory', 'INVENTORY MANAGEMENT', 'Your inventory', 'Keep track of every item, quantity and stock adjustment.'],
-    students: ['Students', 'STUDENT DIRECTORY', 'Student directory', 'Manage the students who can borrow your resources.'],
-    borrowing: ['Borrowing', 'BORROWING MANAGEMENT', 'Borrowing records', 'Track items on loan and record returns.'],
-    team: ['Team', 'TEAM MANAGEMENT', 'Staff accounts', 'Create and manage the people who help operate Stockra.']
+    overview: ['Overview', 'YOUR WORKSPACE', 'Good to see you.', 'Here is what is happening across your organisation.'],
+    inventory: ['Inventory', 'INVENTORY MANAGEMENT', 'Your inventory', 'Manage reusable assets and consumable stock.'],
+    people: ['People', 'PEOPLE DIRECTORY', 'People directory', 'Manage recipients, assignees and contacts.'],
+    borrowing: ['Asset assignments', 'ASSET MANAGEMENT', 'Assigned assets', 'Track reusable assets that are assigned, borrowed and returned.'],
+    'stock-issues': ['Stock usage', 'CONSUMABLE INVENTORY', 'Issued stock', 'Record consumables that are issued, used or distributed.'],
+    team: ['Team', 'TEAM MANAGEMENT', 'Organisation accounts', 'Create and manage administrators and staff in this organisation.']
   };
   const config = names[view] || names.overview;
   state.activeView = view;
@@ -402,12 +444,14 @@ function showView(view) {
     headingActions.innerHTML = isAdmin()
       ? '<button class="button button-primary" type="button" data-admin-only data-open-dialog="item-dialog"><span class="button-plus">+</span> Add item</button>'
       : '';
-  } else if (view === 'students') {
-    headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="student-dialog"><span class="button-plus">+</span> Register student</button>';
+  } else if (view === 'people') {
+    headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="person-dialog"><span class="button-plus">+</span> Add person</button>';
   } else if (view === 'team') {
-    headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="staff-dialog"><span class="button-plus">+</span> Add staff member</button>';
+    headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="staff-dialog"><span class="button-plus">+</span> Add account</button>';
+  } else if (view === 'stock-issues') {
+    headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="stock-issue-dialog"><span class="button-plus">+</span> Issue stock</button>';
   } else {
-    headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="borrow-dialog"><span class="button-plus">+</span> Record borrowing</button>';
+    headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="borrow-dialog"><span class="button-plus">+</span> Assign asset</button>';
   }
   $('#sidebar').classList.remove('is-open');
   $('#sidebar-scrim').classList.remove('is-visible');
@@ -433,7 +477,7 @@ function openStockDialog(action, itemId) {
 function openReturnDialog(record) {
   const outstanding = Number(record.outstanding_quantity);
   $('#return-record-id').value = record.id;
-  $('#return-record-context').textContent = record.student_name + ' · ' + record.item_name;
+  $('#return-record-context').textContent = record.person_name + ' · ' + record.item_name;
   $('#return-outstanding').textContent = String(outstanding);
   $('#return-quantity').value = '1';
   $('#return-quantity').max = String(outstanding);
@@ -458,6 +502,7 @@ document.addEventListener('click', async function (event) {
   const openButton = event.target.closest('[data-open-dialog]');
   if (openButton) {
     if (openButton.dataset.openDialog === 'borrow-dialog') populateBorrowOptions();
+    if (openButton.dataset.openDialog === 'stock-issue-dialog') populateStockIssueOptions();
     openDialog(openButton.dataset.openDialog);
     return;
   }
@@ -518,7 +563,7 @@ document.addEventListener('click', async function (event) {
 
 $('#inventory-search').addEventListener('input', renderInventory);
 $('#borrow-item').addEventListener('change', updateBorrowQuantityLimit);
-$('#borrow-student').addEventListener('change', updateBorrowQuantityLimit);
+$('#borrow-person').addEventListener('change', updateBorrowQuantityLimit);
 $('#borrow-quantity').addEventListener('input', updateBorrowQuantityLimit);
 $('#return-quantity').addEventListener('input', function () {
   const quantity = Number($('#return-quantity').value);
@@ -538,7 +583,11 @@ $('#item-form').addEventListener('submit', async function (event) {
     return;
   }
   try {
-    await apiRequest('/api/items', jsonOptions('POST', { name: name, quantity: quantity }));
+    await apiRequest('/api/items', jsonOptions('POST', {
+      name: name,
+      item_type: $('#item-type').value,
+      quantity: quantity
+    }));
     closeDialog($('#item-dialog'));
     form.reset();
     $('#item-quantity').value = '1';
@@ -547,16 +596,16 @@ $('#item-form').addEventListener('submit', async function (event) {
   } catch (error) { showToast(error.message, true); }
 });
 
-$('#student-form').addEventListener('submit', async function (event) {
+$('#person-form').addEventListener('submit', async function (event) {
   event.preventDefault();
   const form = event.currentTarget;
-  const name = $('#student-name').value.trim();
-  if (!name) { showToast('Enter the student name.', true); return; }
+  const name = $('#person-name').value.trim();
+  if (!name) { showToast('Enter a name.', true); return; }
   try {
-    await apiRequest('/api/students', jsonOptions('POST', { name: name }));
-    closeDialog($('#student-dialog'));
+    await apiRequest('/api/people', jsonOptions('POST', { name: name }));
+    closeDialog($('#person-dialog'));
     form.reset();
-    showToast('Student registered successfully.');
+    showToast('Person added successfully.');
     await refreshData();
   } catch (error) { showToast(error.message, true); }
 });
@@ -575,11 +624,12 @@ $('#staff-form').addEventListener('submit', async function (event) {
     await apiRequest('/api/users', jsonOptions('POST', {
       full_name: fullName,
       email: email,
-      password: password
+      password: password,
+      role: $('#staff-role').value
     }));
     closeDialog($('#staff-dialog'));
     form.reset();
-    showToast('Staff account created successfully.');
+    showToast('Account created successfully.');
     await refreshData();
   } catch (error) { showToast(error.message, true); }
 });
@@ -607,27 +657,54 @@ $('#change-password-form').addEventListener('submit', async function (event) {
 
 $('#borrow-form').addEventListener('submit', async function (event) {
   event.preventDefault();
-  const studentId = $('#borrow-student').value;
+  const personId = $('#borrow-person').value;
   const itemId = $('#borrow-item').value;
   const quantity = Number($('#borrow-quantity').value);
   const selected = $('#borrow-item').selectedOptions[0];
   const available = selected ? Number(selected.dataset.available || 0) : 0;
-  if (!studentId || !itemId) {
-    showToast('Select a student and an item before confirming the borrowing.', true);
+  if (!personId || !itemId) {
+    showToast('Select a person and an asset before assigning it.', true);
     return;
   }
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > available - 3) {
-    $('#borrow-quantity-error').textContent = 'Enter a whole number between 1 and ' + Math.max(0, available - 3) + '.';
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > available) {
+    $('#borrow-quantity-error').textContent = 'Enter a whole number between 1 and ' + available + '.';
     $('#borrow-quantity').focus();
     return;
   }
   try {
     await apiRequest('/api/borrow-records', jsonOptions('POST', {
-      student_id: studentId, item_id: itemId, quantity: quantity
+      person_id: personId, item_id: itemId, quantity: quantity
     }));
     closeDialog($('#borrow-dialog'));
     $('#borrow-form').reset();
     showToast('Borrowing recorded successfully.');
+    await refreshData();
+  } catch (error) { showToast(error.message, true); }
+});
+
+
+$('#stock-issue-form').addEventListener('submit', async function (event) {
+  event.preventDefault();
+  const itemId = $('#stock-issue-item').value;
+  const personId = $('#stock-issue-person').value;
+  const quantity = Number($('#stock-issue-quantity').value);
+  const notes = $('#stock-issue-notes').value.trim();
+  const selected = $('#stock-issue-item').selectedOptions[0];
+  const available = selected ? Number(selected.dataset.available || 0) : 0;
+  if (!itemId || !Number.isInteger(quantity) || quantity < 1 || quantity > available) {
+    showToast('Select stock and enter a quantity that is available.', true);
+    return;
+  }
+  try {
+    await apiRequest('/api/stock-issues', jsonOptions('POST', {
+      item_id: itemId,
+      person_id: personId,
+      quantity: quantity,
+      notes: notes
+    }));
+    closeDialog($('#stock-issue-dialog'));
+    $('#stock-issue-form').reset();
+    showToast('Stock issue recorded.');
     await refreshData();
   } catch (error) { showToast(error.message, true); }
 });
