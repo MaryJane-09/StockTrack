@@ -1,0 +1,53 @@
+name: Go checks
+
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: stockra
+          POSTGRES_PASSWORD: stockra
+          POSTGRES_DB: stockra_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U stockra -d stockra_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DATABASE_URL: postgres://stockra:stockra@localhost:5432/stockra_test?sslmode=disable
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.6"
+          cache: true
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Run static analysis
+        run: go vet ./...
+
+      - name: Check frontend JavaScript syntax
+        run: |
+          node --check web/assets/app.js
+          node --check web/assets/login.js

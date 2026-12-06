@@ -9,23 +9,35 @@ import (
 )
 
 type App struct {
-	DB *pgxpool.Pool
+	DB            *pgxpool.Pool
+	SecureCookies bool
+	TrustProxy    bool
 }
 
 func (app *App) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", app.homeHandler)
+	mux.HandleFunc("/login", app.loginPageHandler)
 	mux.Handle("/assets/", http.StripPrefix("/assets/", http.FileServer(http.Dir("web/assets"))))
 	mux.HandleFunc("/health", app.healthHandler)
+
+	mux.HandleFunc("/auth/login", app.loginHandler)
+	mux.HandleFunc("/auth/me", app.meHandler)
+	mux.HandleFunc("/auth/logout", app.logoutHandler)
+	mux.HandleFunc("/auth/password", app.changePasswordHandler)
+
 	mux.HandleFunc("/api/items", app.itemsHandler)
-	mux.HandleFunc("POST /api/items/{id}/restock", app.restockItemHandler)
-	mux.HandleFunc("POST /api/items/{id}/damage", app.damageItemHandler)
-	mux.HandleFunc("POST /api/items/{id}/archive", app.archiveItemHandler)
+	mux.Handle("POST /api/items", app.adminOnly(http.HandlerFunc(app.itemsHandler)))
+	mux.Handle("POST /api/items/{id}/restock", app.adminOnly(http.HandlerFunc(app.restockItemHandler)))
+	mux.Handle("POST /api/items/{id}/damage", app.adminOnly(http.HandlerFunc(app.damageItemHandler)))
+	mux.Handle("POST /api/items/{id}/archive", app.adminOnly(http.HandlerFunc(app.archiveItemHandler)))
 	mux.HandleFunc("/api/students", app.studentsHandler)
 	mux.HandleFunc("/api/borrow-records", app.borrowRecordsHandler)
-	mux.HandleFunc("POST /api/borrow-records/{id}/return", app.returnBorrowRecordHandler)
+	mux.Handle("POST /api/borrow-records/{id}/return", http.HandlerFunc(app.returnBorrowRecordHandler))
 	mux.HandleFunc("/api/dashboard", app.dashboardHandler)
-	return mux
+	mux.Handle("/api/users", app.adminOnly(http.HandlerFunc(app.usersHandler)))
+	mux.Handle("PATCH /api/users/{id}/status", app.adminOnly(http.HandlerFunc(app.updateStaffStatusHandler)))
+	return app.authMiddleware(mux)
 }
 
 func (app *App) homeHandler(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +52,7 @@ func (app *App) homeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w.Header().Set("Cache-Control", "no-store")
 	http.ServeFile(w, r, "web/index.html")
 }
 

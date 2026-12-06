@@ -2,7 +2,9 @@ const state = {
   items: [],
   students: [],
   records: [],
+  users: [],
   dashboard: {},
+  currentUser: null,
   recordStatus: 'all',
   activeView: 'overview'
 };
@@ -10,12 +12,35 @@ const state = {
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 
+function readCookie(name) {
+  const prefix = name + '=';
+  const entry = document.cookie.split(';').map(function (part) { return part.trim(); })
+    .find(function (part) { return part.indexOf(prefix) === 0; });
+  return entry ? decodeURIComponent(entry.slice(prefix.length)) : '';
+}
+
+function isAdmin() {
+  return Boolean(state.currentUser && state.currentUser.role === 'admin');
+}
+
 async function apiRequest(path, options) {
-  const response = await fetch(path, options || {});
+  const requestOptions = Object.assign({}, options || {});
+  requestOptions.headers = Object.assign({}, requestOptions.headers || {});
+  const method = String(requestOptions.method || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+    const csrfToken = readCookie('stockra_csrf');
+    if (csrfToken) requestOptions.headers['X-CSRF-Token'] = csrfToken;
+  }
+
+  const response = await fetch(path, requestOptions);
   const raw = await response.text();
   let data = null;
   if (raw) {
     try { data = JSON.parse(raw); } catch (_) { data = { error: raw }; }
+  }
+  if (response.status === 401 && path !== '/auth/login') {
+    window.location.replace('/login');
+    throw new Error('Your session has expired. Please sign in again.');
   }
   if (!response.ok) {
     throw new Error((data && data.error) || 'The request could not be completed.');
@@ -92,7 +117,7 @@ function statusClass(status) {
 function itemRow(item, withActions) {
   const name = escapeHTML(item.name);
   const borrowed = Number(item.total_quantity) > Number(item.available_quantity);
-  const actions = withActions ? (
+  const actions = withActions && isAdmin() ? (
     '<div class="row-actions">' +
       '<button class="table-action" type="button" data-stock-action="restock" data-id="' + escapeHTML(item.id) + '">Restock</button>' +
       '<button class="table-action" type="button" data-stock-action="damage" data-id="' + escapeHTML(item.id) + '">Damage</button>' +
@@ -120,11 +145,13 @@ function inventoryCard(item) {
       '<div class="inventory-mobile-metric"><span>Total stock</span><strong>' + Number(item.total_quantity) + '</strong></div>' +
       '<div class="inventory-mobile-metric"><span>Available</span><strong>' + Number(item.available_quantity) + '</strong></div>' +
     '</div>' +
-    '<div class="inventory-mobile-actions">' +
-      '<button class="table-action" type="button" data-stock-action="restock" data-id="' + itemId + '">Restock</button>' +
-      '<button class="table-action" type="button" data-stock-action="damage" data-id="' + itemId + '">Damage</button>' +
-      '<button class="table-action danger" type="button" data-archive-id="' + itemId + '"' + (borrowed ? ' disabled title="Return all borrowed units before archiving"' : '') + '>Archive</button>' +
-    '</div>' +
+    (isAdmin() ? (
+      '<div class="inventory-mobile-actions">' +
+        '<button class="table-action" type="button" data-stock-action="restock" data-id="' + itemId + '">Restock</button>' +
+        '<button class="table-action" type="button" data-stock-action="damage" data-id="' + itemId + '">Damage</button>' +
+        '<button class="table-action danger" type="button" data-archive-id="' + itemId + '"' + (borrowed ? ' disabled title="Return all borrowed units before archiving"' : '') + '>Archive</button>' +
+      '</div>'
+    ) : '') +
     (borrowed ? '<p class="inventory-mobile-note">Return all borrowed units before archiving this item.</p>' : '') +
   '</article>';
 }
@@ -179,6 +206,22 @@ function renderStudents() {
         return '<tr><td><div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(student.name)) + '</span><strong>' + escapeHTML(student.name) + '</strong></div></td><td><span class="status-pill status-in-stock">Registered</span></td></tr>';
       }).join('')
     : '<tr><td colspan="2" class="table-message">No students registered yet. Register a student before recording a borrowing.</td></tr>';
+}
+
+function renderStaffAccounts() {
+  $('#staff-count').textContent = state.users.length + (state.users.length === 1 ? ' staff account' : ' staff accounts');
+  $('#staff-table-body').innerHTML = state.users.length
+    ? state.users.map(function (user) {
+        const active = Boolean(user.is_active);
+        return '<tr>' +
+          '<td><div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(user.full_name)) + '</span><strong>' + escapeHTML(user.full_name) + '</strong></div></td>' +
+          '<td>' + escapeHTML(user.email) + '</td>' +
+          '<td><span class="status-pill ' + (active ? 'status-in-stock' : 'status-out-of-stock') + '">' + (active ? 'Active' : 'Disabled') + '</span></td>' +
+          '<td>' + escapeHTML(formatDate(user.created_at)) + '</td>' +
+          '<td class="align-right"><button class="table-action' + (active ? ' danger' : '') + '" type="button" data-staff-status-id="' + escapeHTML(user.id) + '" data-active="' + String(active) + '">' + (active ? 'Disable' : 'Reactivate') + '</button></td>' +
+        '</tr>';
+      }).join('')
+    : '<tr><td colspan="5" class="table-message">No staff accounts yet. Create an account for someone who helps manage borrowing.</td></tr>';
 }
 
 function borrowingCard(record) {
@@ -242,20 +285,25 @@ function renderBorrowing() {
 
 async function refreshData() {
   try {
-    const results = await Promise.all([
+    const requests = [
       apiRequest('/api/dashboard'),
       apiRequest('/api/items'),
       apiRequest('/api/students'),
       apiRequest('/api/borrow-records')
-    ]);
+    ];
+    if (isAdmin()) requests.push(apiRequest('/api/users'));
+
+    const results = await Promise.all(requests);
     state.dashboard = results[0] || {};
     state.items = results[1] || [];
     state.students = results[2] || [];
     state.records = results[3] || [];
+    state.users = isAdmin() ? (results[4] || []) : [];
     renderDashboard();
     renderInventory();
     renderStudents();
     renderBorrowing();
+    if (isAdmin()) renderStaffAccounts();
     populateBorrowOptions();
     $('#connection-status').classList.remove('is-offline');
     $('#connection-status').innerHTML = '<span class="connection-dot"></span>Connected';
@@ -310,12 +358,30 @@ function updateBorrowQuantityLimit() {
     : '';
 }
 
+
+function applyRoleVisibility() {
+  $$('[data-admin-only]').forEach(function (element) {
+    element.hidden = !isAdmin();
+  });
+  const teamLink = $('[data-view="team"]');
+  if (teamLink) teamLink.hidden = !isAdmin();
+}
+
+function renderCurrentUser() {
+  if (!state.currentUser) return;
+  $('#account-name').textContent = state.currentUser.full_name;
+  $('#account-role').textContent = state.currentUser.role === 'admin' ? 'Administrator' : 'Staff';
+  applyRoleVisibility();
+}
+
 function showView(view) {
+  if (view === 'team' && !isAdmin()) view = 'overview';
   const names = {
     overview: ['Overview', 'YOUR WORKSPACE', 'Good to see you.', 'Here is what is happening across your inventory today.'],
     inventory: ['Inventory', 'INVENTORY MANAGEMENT', 'Your inventory', 'Keep track of every item, quantity and stock adjustment.'],
     students: ['Students', 'STUDENT DIRECTORY', 'Student directory', 'Manage the students who can borrow your resources.'],
-    borrowing: ['Borrowing', 'BORROWING MANAGEMENT', 'Borrowing records', 'Track items on loan and record returns.']
+    borrowing: ['Borrowing', 'BORROWING MANAGEMENT', 'Borrowing records', 'Track items on loan and record returns.'],
+    team: ['Team', 'TEAM MANAGEMENT', 'Staff accounts', 'Create and manage the people who help operate Stockra.']
   };
   const config = names[view] || names.overview;
   state.activeView = view;
@@ -333,14 +399,19 @@ function showView(view) {
   $('#page-description').textContent = config[3];
   const headingActions = $('#heading-actions');
   if (view === 'overview' || view === 'inventory') {
-    headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="item-dialog"><span class="button-plus">+</span> Add item</button>';
+    headingActions.innerHTML = isAdmin()
+      ? '<button class="button button-primary" type="button" data-admin-only data-open-dialog="item-dialog"><span class="button-plus">+</span> Add item</button>'
+      : '';
   } else if (view === 'students') {
     headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="student-dialog"><span class="button-plus">+</span> Register student</button>';
+  } else if (view === 'team') {
+    headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="staff-dialog"><span class="button-plus">+</span> Add staff member</button>';
   } else {
     headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="borrow-dialog"><span class="button-plus">+</span> Record borrowing</button>';
   }
   $('#sidebar').classList.remove('is-open');
   $('#sidebar-scrim').classList.remove('is-visible');
+  applyRoleVisibility();
 }
 
 function openStockDialog(action, itemId) {
@@ -421,6 +492,20 @@ document.addEventListener('click', async function (event) {
     return;
   }
 
+  const staffStatusButton = event.target.closest('[data-staff-status-id]');
+  if (staffStatusButton) {
+    const userId = staffStatusButton.dataset.staffStatusId;
+    const nextActive = staffStatusButton.dataset.active !== 'true';
+    const actionLabel = nextActive ? 'reactivate' : 'disable';
+    if (!window.confirm('Are you sure you want to ' + actionLabel + ' this staff account?')) return;
+    try {
+      await apiRequest('/api/users/' + encodeURIComponent(userId) + '/status', jsonOptions('PATCH', { is_active: nextActive }));
+      showToast(nextActive ? 'Staff account reactivated.' : 'Staff account disabled.');
+      await refreshData();
+    } catch (error) { showToast(error.message, true); }
+    return;
+  }
+
   const filterButton = event.target.closest('[data-record-status]');
   if (filterButton) {
     state.recordStatus = filterButton.dataset.recordStatus;
@@ -473,6 +558,50 @@ $('#student-form').addEventListener('submit', async function (event) {
     form.reset();
     showToast('Student registered successfully.');
     await refreshData();
+  } catch (error) { showToast(error.message, true); }
+});
+
+$('#staff-form').addEventListener('submit', async function (event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const fullName = $('#staff-name').value.trim();
+  const email = $('#staff-email').value.trim();
+  const password = $('#staff-password').value;
+  if (!fullName || !email || password.length < 12 || password.length > 128) {
+    showToast('Enter a name, valid email and a password between 12 and 128 characters.', true);
+    return;
+  }
+  try {
+    await apiRequest('/api/users', jsonOptions('POST', {
+      full_name: fullName,
+      email: email,
+      password: password
+    }));
+    closeDialog($('#staff-dialog'));
+    form.reset();
+    showToast('Staff account created successfully.');
+    await refreshData();
+  } catch (error) { showToast(error.message, true); }
+});
+
+$('#change-password-form').addEventListener('submit', async function (event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const currentPassword = $('#current-password').value;
+  const newPassword = $('#new-password').value;
+  if (!currentPassword || newPassword.length < 12 || newPassword.length > 128) {
+    showToast('Enter your current password and a new password between 12 and 128 characters.', true);
+    return;
+  }
+  try {
+    await apiRequest('/auth/password', jsonOptions('POST', {
+      current_password: currentPassword,
+      new_password: newPassword
+    }));
+    closeDialog($('#change-password-dialog'));
+    form.reset();
+    showToast('Password updated. Sign in again with your new password.');
+    window.location.replace('/login');
   } catch (error) { showToast(error.message, true); }
 });
 
@@ -538,6 +667,15 @@ $('#return-form').addEventListener('submit', async function (event) {
   } catch (error) { showToast(error.message, true); }
 });
 
+$('#logout-button').addEventListener('click', async function () {
+  try {
+    await apiRequest('/auth/logout', { method: 'POST' });
+    window.location.replace('/login');
+  } catch (error) {
+    showToast(error.message || 'Could not sign out.', true);
+  }
+});
+
 $('#mobile-menu').addEventListener('click', function () {
   $('#sidebar').classList.add('is-open');
   $('#sidebar-scrim').classList.add('is-visible');
@@ -547,5 +685,15 @@ $('#sidebar-scrim').addEventListener('click', function () {
   $('#sidebar-scrim').classList.remove('is-visible');
 });
 
-setDate();
-refreshData();
+async function startApp() {
+  setDate();
+  try {
+    state.currentUser = await apiRequest('/auth/me');
+    renderCurrentUser();
+    await refreshData();
+  } catch (error) {
+    window.location.replace('/login');
+  }
+}
+
+startApp();

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -22,18 +23,21 @@ func main() {
 	}
 	defer dbPool.Close()
 
-	app := &App{DB: dbPool}
-	handler := app.routes()
-
-	// Public demo deployments must use a shared access gate.
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production") {
-		demoUsername := os.Getenv("DEMO_USERNAME")
-		demoPassword := os.Getenv("DEMO_PASSWORD")
-		if demoUsername == "" || demoPassword == "" {
-			log.Fatal("DEMO_USERNAME and DEMO_PASSWORD must be set when APP_ENV=production")
-		}
-		handler = demoAuthMiddleware(demoUsername, demoPassword, handler)
+	isProduction := strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production")
+	app := &App{
+		DB:            dbPool,
+		SecureCookies: isProduction,
+		TrustProxy:    isProduction,
 	}
+
+	bootstrapCtx, cancelBootstrap := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := bootstrapAdmin(bootstrapCtx, dbPool); err != nil {
+		cancelBootstrap()
+		log.Fatal("Administrator bootstrap failed: ", err)
+	}
+	cancelBootstrap()
+
+	handler := app.routes()
 
 	port := strings.TrimSpace(os.Getenv("PORT"))
 	if port == "" {
