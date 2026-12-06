@@ -293,6 +293,7 @@ func (app *App) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
+		w.Header().Set("Cache-Control", "no-store")
 		cookie, err := r.Cookie(sessionCookieName)
 		if err != nil || cookie.Value == "" {
 			app.unauthorized(w, r)
@@ -426,10 +427,7 @@ func (app *App) loginPageHandler(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, "web/login.html")
 }
 
-const (
-	loginAttemptLimit  = 10
-	loginAttemptWindow = 15 * time.Minute
-)
+const loginAttemptLimit = 10
 
 func emailAttemptDigest(email string) [32]byte {
 	return sha256.Sum256([]byte(email))
