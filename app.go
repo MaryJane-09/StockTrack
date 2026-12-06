@@ -15,6 +15,7 @@ type App struct {
 func (app *App) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", app.homeHandler)
+	mux.Handle("/assets/", http.StripPrefix("/assets/", http.FileServer(http.Dir("web/assets"))))
 	mux.HandleFunc("/health", app.healthHandler)
 	mux.HandleFunc("/api/items", app.itemsHandler)
 	mux.HandleFunc("POST /api/items/{id}/restock", app.restockItemHandler)
@@ -39,9 +40,7 @@ func (app *App) homeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("Welcome to StockTrack\n"))
+	http.ServeFile(w, r, "web/index.html")
 }
 
 func (app *App) healthHandler(w http.ResponseWriter, r *http.Request) {
