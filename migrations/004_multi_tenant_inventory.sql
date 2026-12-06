@@ -68,27 +68,19 @@ END
 $$;
 
 -- Move the school-specific directory to a neutral people table without losing IDs.
-DO $$
+-- Keep an automatically updatable students view so the old application can run
+-- until the new organisation-aware release is deployed.
+DO $
 BEGIN
     IF to_regclass('people') IS NULL AND to_regclass('students') IS NOT NULL THEN
         ALTER TABLE students RENAME TO people;
     END IF;
 
-    IF EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = current_schema()
-          AND table_name = 'borrow_records'
-          AND column_name = 'student_id'
-    ) AND NOT EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = current_schema()
-          AND table_name = 'borrow_records'
-          AND column_name = 'person_id'
-    ) THEN
-        ALTER TABLE borrow_records RENAME COLUMN student_id TO person_id;
+    IF to_regclass('students') IS NULL THEN
+        EXECUTE 'CREATE VIEW students AS SELECT id, name FROM people';
     END IF;
 END
-$$;
+$;
 
 ALTER TABLE items
     ADD COLUMN IF NOT EXISTS institution_id UUID;
@@ -132,6 +124,8 @@ ALTER TABLE people
 
 ALTER TABLE borrow_records
     ADD COLUMN IF NOT EXISTS institution_id UUID;
+ALTER TABLE borrow_records
+    ADD COLUMN IF NOT EXISTS person_id UUID;
 
 UPDATE borrow_records
 SET institution_id = (
@@ -139,8 +133,70 @@ SET institution_id = (
 )
 WHERE institution_id IS NULL;
 
+UPDATE borrow_records
+SET person_id = student_id
+WHERE person_id IS NULL;
+
 ALTER TABLE borrow_records
     ALTER COLUMN institution_id SET NOT NULL;
+ALTER TABLE borrow_records
+    ALTER COLUMN person_id SET NOT NULL;
+
+-- Old application requests can omit institution_id and use student_id.
+-- New requests provide institution_id and person_id. These defaults and
+-- compatibility triggers let both versions operate during a rolling deploy.
+CREATE OR REPLACE FUNCTION stockra_fill_legacy_institution()
+RETURNS trigger AS $
+BEGIN
+    IF NEW.institution_id IS NULL THEN
+        SELECT id INTO NEW.institution_id
+        FROM institutions
+        WHERE slug = 'legacy-stockra-workspace';
+    END IF;
+    IF NEW.institution_id IS NULL THEN
+        RAISE EXCEPTION 'legacy Stockra workspace is missing';
+    END IF;
+    RETURN NEW;
+END
+$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION stockra_sync_borrow_record_person()
+RETURNS trigger AS $
+BEGIN
+    IF NEW.person_id IS NULL THEN
+        NEW.person_id := NEW.student_id;
+    END IF;
+    IF NEW.student_id IS NULL THEN
+        NEW.student_id := NEW.person_id;
+    END IF;
+    RETURN NEW;
+END
+$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS stockra_items_legacy_institution ON items;
+CREATE TRIGGER stockra_items_legacy_institution
+    BEFORE INSERT ON items
+    FOR EACH ROW EXECUTE FUNCTION stockra_fill_legacy_institution();
+
+DROP TRIGGER IF EXISTS stockra_people_legacy_institution ON people;
+CREATE TRIGGER stockra_people_legacy_institution
+    BEFORE INSERT ON people
+    FOR EACH ROW EXECUTE FUNCTION stockra_fill_legacy_institution();
+
+DROP TRIGGER IF EXISTS stockra_sessions_legacy_institution ON user_sessions;
+CREATE TRIGGER stockra_sessions_legacy_institution
+    BEFORE INSERT ON user_sessions
+    FOR EACH ROW EXECUTE FUNCTION stockra_fill_legacy_institution();
+
+DROP TRIGGER IF EXISTS stockra_borrow_records_legacy_institution ON borrow_records;
+CREATE TRIGGER stockra_borrow_records_legacy_institution
+    BEFORE INSERT ON borrow_records
+    FOR EACH ROW EXECUTE FUNCTION stockra_fill_legacy_institution();
+
+DROP TRIGGER IF EXISTS stockra_borrow_records_person_compat ON borrow_records;
+CREATE TRIGGER stockra_borrow_records_person_compat
+    BEFORE INSERT OR UPDATE ON borrow_records
+    FOR EACH ROW EXECUTE FUNCTION stockra_sync_borrow_record_person();
 
 -- Composite keys ensure that a record cannot point across institutions,
 -- even if an application query accidentally supplies another tenant's UUID.
