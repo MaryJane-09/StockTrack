@@ -445,7 +445,6 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	email, err := normalizeEmail(input.Email)
 	if err != nil || len(input.Password) == 0 || len(input.Password) > maxPasswordLength {
-		burnPasswordVerification(input.Password)
 		writeJSONError(w, http.StatusUnauthorized, "Email or password is incorrect")
 		return
 	}
@@ -466,7 +465,7 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 		&isActive,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		burnPasswordVerification(input.Password)
+		burnPasswordVerification("stockra-invalid-login-password")
 		writeJSONError(w, http.StatusUnauthorized, "Email or password is incorrect")
 		return
 	}
