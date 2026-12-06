@@ -2,34 +2,40 @@
 
 A small inventory management application for schools and organisations.
 
-## Current stack
+## Stack
 
 - **Backend:** Go and `net/http`
 - **Database:** PostgreSQL hosted on Supabase
 - **Database driver:** pgx v5
 - **Local configuration:** environment variables loaded with godotenv
 
-## Current functionality
+## Features
 
-- Connects to the Supabase PostgreSQL database through a connection pool.
-- Provides a basic home route and database health check.
-- Creates inventory items.
-- Lists active inventory items.
-- Uses PostgreSQL constraints to protect quantity and relationship integrity.
+- Dashboard totals for active item types, available units, borrowed units, low-stock items, and active borrowing records.
+- Create and search inventory items.
+- Register and list students.
+- Record item borrowing and partial or full returns.
+- Restock inventory and remove damaged available units.
+- Archive items after all borrowed units have been returned.
+- Database transactions and row locks protect stock changes from concurrent borrowing and returns.
+- PostgreSQL constraints protect quantity and relationship integrity.
 
-Borrowing, returns, stock adjustments, authentication and the frontend are not implemented yet.
+Borrowing is only allowed when at least 3 units will remain available. Exactly 3 remaining units is allowed. Low stock means 3 or fewer available units; zero is reported as out of stock.
 
-## Project setup
+## Setup
 
 1. Install Go.
 2. Create a Supabase project and obtain its PostgreSQL Session Pooler URI.
 3. Copy `.env.example` to `.env`.
 4. Set `DATABASE_URL` in `.env` to your private connection URI.
-5. In the Supabase SQL Editor, run [migrations/001_init.sql](migrations/001_init.sql).
+5. In the Supabase SQL Editor, run the files in the `migrations` folder in numerical order:
+   - `001_init.sql`
+   - `002_student_names.sql`
 6. Install dependencies and start the server:
 
 ```powershell
 go mod tidy
+go test ./...
 go run .
 ```
 
@@ -45,23 +51,29 @@ Never commit the real `.env` file. The repository contains only a placeholder in
 
 ## API
 
-### Health check
+All request and response bodies use JSON.
 
-`GET /health`
-
-Returns the application status and checks the database connection.
-
-### List active items
-
-`GET /api/items`
-
-Returns an array of active inventory items.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/health` | Check application and database health |
+| GET | `/api/dashboard` | Retrieve dashboard totals |
+| GET | `/api/items` | List active items |
+| GET | `/api/items?search=laptop` | Search active items by name |
+| POST | `/api/items` | Create an item |
+| POST | `/api/items/{id}/restock` | Add new stock |
+| POST | `/api/items/{id}/damage` | Remove damaged available stock |
+| POST | `/api/items/{id}/archive` | Archive an item with no outstanding loans |
+| GET | `/api/students` | List students |
+| POST | `/api/students` | Register a student |
+| GET | `/api/borrow-records` | List all borrowing records |
+| GET | `/api/borrow-records?status=active` | List records with outstanding units |
+| GET | `/api/borrow-records?status=returned` | List fully returned records |
+| POST | `/api/borrow-records` | Record a borrowing |
+| POST | `/api/borrow-records/{id}/return` | Record a partial or full return |
 
 ### Create an item
 
 `POST /api/items`
-
-Example JSON body:
 
 ```json
 {
@@ -70,8 +82,56 @@ Example JSON body:
 }
 ```
 
-The server trims the item name, rejects an empty name or negative quantity, and stores the initial total and available quantities with the same value. PostgreSQL generates the item's UUID.
+### Register a student
 
-## Important security note
+`POST /api/students`
 
-The current API does not include user authentication or authorisation. Do not expose write operations publicly or deploy this version for real inventory data until access control and the remaining safeguards are implemented.
+```json
+{
+  "name": "Demo Student"
+}
+```
+
+The response contains the student's generated UUID. Use that UUID when creating a borrowing record.
+
+### Borrow an item
+
+`POST /api/borrow-records`
+
+```json
+{
+  "student_id": "STUDENT_UUID",
+  "item_id": "ITEM_UUID",
+  "quantity": 2
+}
+```
+
+The API rejects non-positive quantities, unknown students or items, insufficient stock, and any borrowing that would leave fewer than 3 available units.
+
+### Return borrowed units
+
+`POST /api/borrow-records/BORROW_RECORD_UUID/return`
+
+```json
+{
+  "quantity": 1
+}
+```
+
+Partial returns are supported. A return cannot exceed the outstanding quantity.
+
+### Restock or remove damaged units
+
+Both endpoints accept a positive quantity:
+
+```json
+{
+  "quantity": 5
+}
+```
+
+Restocking increases total and available quantities. Removing damaged stock decreases both, and cannot remove units that are currently borrowed.
+
+## Security note
+
+This MVP does not include user authentication or role-based authorisation. Keep it local or use demo data only. Do not expose its write endpoints publicly or use it for real inventory until access control and deployment safeguards are added.
