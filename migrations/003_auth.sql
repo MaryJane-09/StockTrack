@@ -37,7 +37,7 @@ CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id
 CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at
     ON user_sessions(expires_at);
 
--- Store only a one-way email digest for temporary login throttling.
+-- Store one-way email and client IP digests for temporary login throttling.
 CREATE TABLE IF NOT EXISTS auth_login_attempts (
     id BIGSERIAL PRIMARY KEY,
     email_hash BYTEA NOT NULL
