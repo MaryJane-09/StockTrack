@@ -51,3 +51,4 @@ jobs:
         run: |
           node --check web/assets/app.js
           node --check web/assets/login.js
+          node --check web/assets/register.js

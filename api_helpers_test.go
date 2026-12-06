@@ -39,14 +39,11 @@ func TestIsValidUUID(t *testing.T) {
 }
 
 func TestBorrowReturnAndDamageRules(t *testing.T) {
-	if !canBorrow(10, 7) {
-		t.Error("borrowing 7 from 10 should leave the required 3 units")
+	if !canBorrow(10, 7) || !canBorrow(10, 10) {
+		t.Error("an assignment up to the available quantity should be allowed")
 	}
-	if canBorrow(10, 8) {
-		t.Error("borrowing 8 from 10 should be rejected because only 2 would remain")
-	}
-	if canBorrow(3, 1) {
-		t.Error("borrowing from 3 should be rejected because the reserve would be broken")
+	if canBorrow(10, 11) || canBorrow(0, 1) {
+		t.Error("assignments beyond available quantity should be rejected")
 	}
 	if canBorrow(10, 0) || canBorrow(10, -1) {
 		t.Error("non-positive borrow quantities should be rejected")

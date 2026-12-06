@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17213a">
+  <meta name="description" content="Register your organisation on Stockra">
+  <title>Create your organisation — Stockra</title>
+  <link rel="stylesheet" href="/assets/styles.css?v=20261206-orgs">
+  <script src="/assets/register.js" defer></script>
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <a class="login-brand" href="/login" aria-label="Stockra sign in">
+      <span class="brand-mark">S</span>
+      <span class="brand-name">Stockra</span>
+    </a>
+
+    <div class="login-heading">
+      <p class="eyebrow">GET STARTED</p>
+      <h1>Create your workspace.</h1>
+      <p>Register your organisation and become its first administrator.</p>
+    </div>
+
+    <form class="login-form" id="register-form">
+      <label class="field-label" for="organisation-name">Organisation name</label>
+      <input class="form-control" id="organisation-name" name="institution_name" type="text"
+        placeholder="e.g. Bright Future Academy" maxlength="120" autocomplete="organization" required>
+
+      <label class="field-label" for="organisation-type">Organisation type</label>
+      <select class="form-control" id="organisation-type" name="institution_type" required>
+        <option value="">Choose organisation type</option>
+        <option value="school">School or university</option>
+        <option value="business">Business or office</option>
+        <option value="healthcare">Clinic or healthcare</option>
+        <option value="warehouse">Warehouse or retail</option>
+        <option value="nonprofit">NGO or nonprofit</option>
+        <option value="other">Other organisation</option>
+      </select>
+
+      <label class="field-label" for="manager-name">Your full name</label>
+      <input class="form-control" id="manager-name" name="full_name" type="text"
+        placeholder="Enter your full name" maxlength="120" autocomplete="name" required>
+
+      <label class="field-label" for="register-email">Work email</label>
+      <input class="form-control" id="register-email" name="email" type="email"
+        placeholder="you@example.com" maxlength="254" autocomplete="email" required>
+
+      <label class="field-label" for="register-password">Password</label>
+      <input class="form-control" id="register-password" name="password" type="password"
+        placeholder="At least 12 characters" minlength="12" maxlength="128"
+        autocomplete="new-password" required>
+
+      <p class="login-error" id="register-error" role="alert" hidden></p>
+      <button class="button button-primary login-submit" id="register-submit" type="submit">Create organisation</button>
+    </form>
+
+    <p class="login-footnote">Already have an account? <a class="auth-link" href="/login">Sign in</a></p>
+  </main>
+</body>
+</html>

@@ -5,85 +5,91 @@ import (
 	"strings"
 )
 
-type Student struct {
+type Person struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 
-type CreateStudentRequest struct {
+type CreatePersonRequest struct {
 	Name string `json:"name"`
 }
 
-func (app *App) studentsHandler(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/api/students" {
+func (app *App) peopleHandler(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/api/people" && r.URL.Path != "/api/students" {
 		http.NotFound(w, r)
 		return
 	}
-
 	switch r.Method {
 	case http.MethodGet:
-		app.listStudents(w, r)
+		app.listPeople(w, r)
 	case http.MethodPost:
-		app.createStudent(w, r)
+		app.createPerson(w, r)
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 	}
 }
 
-func (app *App) listStudents(w http.ResponseWriter, r *http.Request) {
+func (app *App) listPeople(w http.ResponseWriter, r *http.Request) {
+	session, ok := currentAuthSession(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
 	rows, err := app.DB.Query(r.Context(), `
 		SELECT id::text, name
-		FROM students
+		FROM people
+		WHERE institution_id = $1::uuid
 		ORDER BY name
-	`)
+	`, session.User.InstitutionID)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not retrieve students")
+		writeJSONError(w, http.StatusInternalServerError, "Could not retrieve people")
 		return
 	}
 	defer rows.Close()
 
-	students := make([]Student, 0)
+	people := make([]Person, 0)
 	for rows.Next() {
-		var student Student
-		if err := rows.Scan(&student.ID, &student.Name); err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "Could not read students")
+		var person Person
+		if err := rows.Scan(&person.ID, &person.Name); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not read people")
 			return
 		}
-		students = append(students, student)
+		people = append(people, person)
 	}
-
 	if err := rows.Err(); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not read students")
+		writeJSONError(w, http.StatusInternalServerError, "Could not read people")
 		return
 	}
-
-	writeJSON(w, http.StatusOK, students)
+	writeJSON(w, http.StatusOK, people)
 }
 
-func (app *App) createStudent(w http.ResponseWriter, r *http.Request) {
-	var input CreateStudentRequest
+func (app *App) createPerson(w http.ResponseWriter, r *http.Request) {
+	session, ok := currentAuthSession(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
+	var input CreatePersonRequest
 	if err := decodeJSONBody(w, r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid JSON request body")
 		return
 	}
-
 	input.Name = strings.TrimSpace(input.Name)
-	if input.Name == "" {
-		writeJSONError(w, http.StatusBadRequest, "Student name is required")
+	if input.Name == "" || len(input.Name) > 120 {
+		writeJSONError(w, http.StatusBadRequest, "A name is required and must be at most 120 characters")
 		return
 	}
 
-	var student Student
+	var person Person
 	err := app.DB.QueryRow(r.Context(), `
-		INSERT INTO students (name)
-		VALUES ($1)
+		INSERT INTO people (institution_id, name)
+		VALUES ($1::uuid, $2)
 		RETURNING id::text, name
-	`, input.Name).Scan(&student.ID, &student.Name)
+	`, session.User.InstitutionID, input.Name).Scan(&person.ID, &person.Name)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not create student")
+		writeJSONError(w, http.StatusInternalServerError, "Could not create person")
 		return
 	}
-
-	writeJSON(w, http.StatusCreated, student)
+	writeJSON(w, http.StatusCreated, person)
 }

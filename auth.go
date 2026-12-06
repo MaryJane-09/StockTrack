@@ -14,13 +14,11 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -34,10 +32,13 @@ const (
 )
 
 type authUser struct {
-	ID       string `json:"id"`
-	FullName string `json:"full_name"`
-	Email    string `json:"email"`
-	Role     string `json:"role"`
+	ID              string `json:"id"`
+	FullName        string `json:"full_name"`
+	Email           string `json:"email"`
+	Role            string `json:"role"`
+	InstitutionID   string `json:"institution_id"`
+	InstitutionName string `json:"institution_name"`
+	InstitutionType string `json:"institution_type"`
 }
 
 type staffAccount struct {
@@ -65,6 +66,7 @@ type createStaffRequest struct {
 	FullName string `json:"full_name"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	Role     string `json:"role"`
 }
 
 type updateStaffStatusRequest struct {
@@ -74,61 +76,6 @@ type updateStaffStatusRequest struct {
 type changePasswordRequest struct {
 	CurrentPassword string `json:"current_password"`
 	NewPassword     string `json:"new_password"`
-}
-
-func bootstrapAdmin(ctx context.Context, db *pgxpool.Pool) error {
-	var adminCount int
-	if err := db.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&adminCount); err != nil {
-		return fmt.Errorf("check for an existing administrator: %w", err)
-	}
-	if adminCount > 0 {
-		return nil
-	}
-
-	fullName := strings.TrimSpace(os.Getenv("ADMIN_BOOTSTRAP_NAME"))
-	rawEmail := strings.TrimSpace(os.Getenv("ADMIN_BOOTSTRAP_EMAIL"))
-	password := os.Getenv("ADMIN_BOOTSTRAP_PASSWORD")
-	if fullName == "" || rawEmail == "" || password == "" {
-		return errors.New("no administrator exists; set ADMIN_BOOTSTRAP_NAME, ADMIN_BOOTSTRAP_EMAIL, and ADMIN_BOOTSTRAP_PASSWORD to create the first administrator")
-	}
-	if len(fullName) > 120 {
-		return errors.New("ADMIN_BOOTSTRAP_NAME must be no more than 120 characters")
-	}
-	email, err := normalizeEmail(rawEmail)
-	if err != nil {
-		return fmt.Errorf("ADMIN_BOOTSTRAP_EMAIL is invalid: %w", err)
-	}
-	if err := validatePassword(password); err != nil {
-		return fmt.Errorf("ADMIN_BOOTSTRAP_PASSWORD is invalid: %w", err)
-	}
-
-	passwordHash, err := hashPassword(password)
-	if err != nil {
-		return fmt.Errorf("hash bootstrap administrator password: %w", err)
-	}
-
-	var createdID string
-	err = db.QueryRow(ctx, `
-		INSERT INTO users (full_name, email, password_hash, role)
-		VALUES ($1, $2, $3, 'admin')
-		ON CONFLICT (email) DO NOTHING
-		RETURNING id::text
-	`, fullName, email, passwordHash).Scan(&createdID)
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("create bootstrap administrator: %w", err)
-	}
-
-	// Another server instance may have completed the bootstrap concurrently.
-	if err := db.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&adminCount); err != nil {
-		return fmt.Errorf("verify administrator bootstrap: %w", err)
-	}
-	if adminCount > 0 {
-		return nil
-	}
-	return errors.New("the bootstrap email already belongs to a non-admin account")
 }
 
 func normalizeEmail(value string) (string, error) {
@@ -277,9 +224,9 @@ func (app *App) createSession(w http.ResponseWriter, r *http.Request, user authU
 	expiresAt := time.Now().Add(sessionDuration)
 
 	_, err = app.DB.Exec(r.Context(), `
-		INSERT INTO user_sessions (user_id, token_hash, csrf_token_hash, expires_at)
-		VALUES ($1::uuid, $2, $3, $4)
-	`, user.ID, sessionHash[:], csrfHash[:], expiresAt)
+		INSERT INTO user_sessions (user_id, institution_id, token_hash, csrf_token_hash, expires_at)
+		VALUES ($1::uuid, $2::uuid, $3, $4, $5)
+	`, user.ID, user.InstitutionID, sessionHash[:], csrfHash[:], expiresAt)
 	if err != nil {
 		return fmt.Errorf("save session: %w", err)
 	}
@@ -305,9 +252,15 @@ func (app *App) authMiddleware(next http.Handler) http.Handler {
 		sessionHash := tokenHash(cookie.Value)
 		var session authSession
 		err = app.DB.QueryRow(r.Context(), `
-			SELECT u.id::text, u.full_name, u.email, u.role, s.csrf_token_hash
+			SELECT u.id::text, u.full_name, u.email, m.role,
+		       i.id::text, i.name, i.institution_type, s.csrf_token_hash
 			FROM user_sessions s
 			JOIN users u ON u.id = s.user_id
+			JOIN institution_memberships m
+			  ON m.user_id = u.id
+			 AND m.institution_id = s.institution_id
+			 AND m.is_active = TRUE
+			JOIN institutions i ON i.id = s.institution_id
 			WHERE s.token_hash = $1
 			  AND s.expires_at > NOW()
 			  AND u.is_active = TRUE
@@ -316,6 +269,9 @@ func (app *App) authMiddleware(next http.Handler) http.Handler {
 			&session.User.FullName,
 			&session.User.Email,
 			&session.User.Role,
+			&session.User.InstitutionID,
+			&session.User.InstitutionName,
+			&session.User.InstitutionType,
 			&session.CSRFTokenHash,
 		)
 		if err != nil {
@@ -345,7 +301,9 @@ func (app *App) authMiddleware(next http.Handler) http.Handler {
 
 func isPublicRoute(path string) bool {
 	return path == "/login" ||
+		path == "/register" ||
 		path == "/auth/login" ||
+		path == "/auth/register" ||
 		path == "/health" ||
 		strings.HasPrefix(path, "/assets/")
 }
@@ -576,14 +534,24 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 	var passwordHash string
 	var isActive bool
 	err = app.DB.QueryRow(r.Context(), `
-		SELECT id::text, full_name, email, role, password_hash, is_active
-		FROM users
-		WHERE email = $1
+		SELECT u.id::text, u.full_name, u.email, m.role,
+		       i.id::text, i.name, i.institution_type,
+		       u.password_hash, u.is_active
+		FROM users u
+		JOIN institution_memberships m
+		  ON m.user_id = u.id AND m.is_active = TRUE
+		JOIN institutions i ON i.id = m.institution_id
+		WHERE u.email = $1 AND u.is_active = TRUE
+		ORDER BY m.created_at ASC
+		LIMIT 1
 	`, email).Scan(
 		&user.ID,
 		&user.FullName,
 		&user.Email,
 		&user.Role,
+		&user.InstitutionID,
+		&user.InstitutionName,
+		&user.InstitutionType,
 		&passwordHash,
 		&isActive,
 	)
@@ -645,16 +613,22 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
+	session, ok := currentAuthSession(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
 
 	if r.Method == http.MethodGet {
 		rows, err := app.DB.Query(r.Context(), `
-			SELECT id::text, full_name, email, role, is_active, created_at
-			FROM users
-			WHERE role = 'staff'
-			ORDER BY created_at DESC
-		`)
+			SELECT u.id::text, u.full_name, u.email, m.role, (m.is_active AND u.is_active), u.created_at
+			FROM institution_memberships m
+			JOIN users u ON u.id = m.user_id
+			WHERE m.institution_id = $1::uuid
+			ORDER BY CASE m.role WHEN 'admin' THEN 0 ELSE 1 END, u.full_name
+		`, session.User.InstitutionID)
 		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "Could not retrieve staff accounts")
+			writeJSONError(w, http.StatusInternalServerError, "Could not retrieve institution accounts")
 			return
 		}
 		defer rows.Close()
@@ -670,13 +644,13 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 				&account.IsActive,
 				&account.CreatedAt,
 			); err != nil {
-				writeJSONError(w, http.StatusInternalServerError, "Could not read staff accounts")
+				writeJSONError(w, http.StatusInternalServerError, "Could not read institution accounts")
 				return
 			}
 			accounts = append(accounts, account)
 		}
 		if err := rows.Err(); err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "Could not read staff accounts")
+			writeJSONError(w, http.StatusInternalServerError, "Could not read institution accounts")
 			return
 		}
 		writeJSON(w, http.StatusOK, accounts)
@@ -685,7 +659,7 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 
 	var input createStaffRequest
 	if err := decodeJSONBody(w, r, &input); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Invalid staff account request")
+		writeJSONError(w, http.StatusBadRequest, "Invalid account request")
 		return
 	}
 	input.FullName = strings.TrimSpace(input.FullName)
@@ -694,13 +668,15 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "A full name and valid email address are required")
 		return
 	}
-	if err := validatePassword(input.Password); err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
+	if input.Role == "" {
+		input.Role = "staff"
+	}
+	if input.Role != "admin" && input.Role != "staff" {
+		writeJSONError(w, http.StatusBadRequest, "Account role must be admin or staff")
 		return
 	}
-	session, ok := currentAuthSession(r)
-	if !ok {
-		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+	if err := validatePassword(input.Password); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	passwordHash, err := hashPassword(input.Password)
@@ -709,18 +685,32 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	tx, err := app.DB.Begin(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not start account creation")
+		return
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	// The migration trigger creates this account's membership in the
+	// transaction-local institution context rather than the legacy workspace.
+	if _, err := tx.Exec(r.Context(), `
+		SELECT set_config('stockra.membership_institution_id', $1, TRUE)
+	`, session.User.InstitutionID); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not assign account to this organisation")
+		return
+	}
+
 	var account staffAccount
-	err = app.DB.QueryRow(r.Context(), `
-		INSERT INTO users (full_name, email, password_hash, role, created_by)
-		VALUES ($1, $2, $3, 'staff', $4::uuid)
+	err = tx.QueryRow(r.Context(), `
+		INSERT INTO users (full_name, email, password_hash, role, is_active, created_by)
+		VALUES ($1, $2, $3, $4, TRUE, $5::uuid)
 		ON CONFLICT (email) DO NOTHING
-		RETURNING id::text, full_name, email, role, is_active, created_at
-	`, input.FullName, email, passwordHash, session.User.ID).Scan(
+		RETURNING id::text, full_name, email, created_at
+	`, input.FullName, email, passwordHash, input.Role, session.User.ID).Scan(
 		&account.ID,
 		&account.FullName,
 		&account.Email,
-		&account.Role,
-		&account.IsActive,
 		&account.CreatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -728,9 +718,16 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not create staff account")
+		writeJSONError(w, http.StatusInternalServerError, "Could not create account")
 		return
 	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not complete account creation")
+		return
+	}
+
+	account.Role = input.Role
+	account.IsActive = true
 	writeJSON(w, http.StatusCreated, account)
 }
 
@@ -740,9 +737,14 @@ func (app *App) updateStaffStatusHandler(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
+	session, ok := currentAuthSession(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
 	userID := r.PathValue("id")
 	if !isValidUUID(userID) {
-		writeJSONError(w, http.StatusBadRequest, "A valid user UUID is required")
+		writeJSONError(w, http.StatusBadRequest, "A valid account UUID is required")
 		return
 	}
 
@@ -751,45 +753,92 @@ func (app *App) updateStaffStatusHandler(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusBadRequest, "Provide an is_active value")
 		return
 	}
+	if userID == session.User.ID && !*input.IsActive {
+		writeJSONError(w, http.StatusConflict, "You cannot disable your own account while signed in")
+		return
+	}
 
 	tx, err := app.DB.Begin(r.Context())
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not start staff account update")
+		writeJSONError(w, http.StatusInternalServerError, "Could not start account update")
 		return
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	// Serialize membership status changes for this institution so concurrent
+	// Admin requests cannot disable the last two Admins at the same time.
+	var lockedInstitutionID string
+	if err := tx.QueryRow(r.Context(), `
+		SELECT id::text FROM institutions
+		WHERE id = $1::uuid
+		FOR UPDATE
+	`, session.User.InstitutionID).Scan(&lockedInstitutionID); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not lock organisation account settings")
+		return
+	}
+
+	var accountRole string
+	err = tx.QueryRow(r.Context(), `
+		SELECT role FROM institution_memberships
+		WHERE user_id = $1::uuid AND institution_id = $2::uuid
+		FOR UPDATE
+	`, userID, session.User.InstitutionID).Scan(&accountRole)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeJSONError(w, http.StatusNotFound, "Account not found in this organisation")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not retrieve account")
+		return
+	}
+
+	if accountRole == "admin" && !*input.IsActive {
+		var activeAdmins int
+		if err := tx.QueryRow(r.Context(), `
+			SELECT COUNT(*)
+			FROM institution_memberships m
+			JOIN users u ON u.id = m.user_id
+			WHERE m.institution_id = $1::uuid
+			  AND m.role = 'admin'
+			  AND m.is_active = TRUE
+			  AND u.is_active = TRUE
+		`, session.User.InstitutionID).Scan(&activeAdmins); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not verify administrator access")
+			return
+		}
+		if activeAdmins <= 1 {
+			writeJSONError(w, http.StatusConflict, "An organisation must keep at least one active administrator")
+			return
+		}
+	}
+
 	var account staffAccount
 	err = tx.QueryRow(r.Context(), `
-		UPDATE users
-		SET is_active = $1, updated_at = NOW()
-		WHERE id = $2::uuid AND role = 'staff'
-		RETURNING id::text, full_name, email, role, is_active, created_at
-	`, *input.IsActive, userID).Scan(
+		UPDATE institution_memberships
+		SET is_active = $1
+		WHERE user_id = $2::uuid AND institution_id = $3::uuid
+		RETURNING user_id::text, role, is_active, created_at
+	`, *input.IsActive, userID, session.User.InstitutionID).Scan(
 		&account.ID,
-		&account.FullName,
-		&account.Email,
 		&account.Role,
 		&account.IsActive,
 		&account.CreatedAt,
 	)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeJSONError(w, http.StatusNotFound, "Staff account not found")
-		return
-	}
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not update staff account")
+		writeJSONError(w, http.StatusInternalServerError, "Could not update account")
 		return
 	}
-
 	if !*input.IsActive {
-		if _, err := tx.Exec(r.Context(), `DELETE FROM user_sessions WHERE user_id = $1::uuid`, userID); err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "Could not revoke the staff account sessions")
+		if _, err := tx.Exec(r.Context(), `
+			DELETE FROM user_sessions
+			WHERE user_id = $1::uuid AND institution_id = $2::uuid
+		`, userID, session.User.InstitutionID); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not revoke account sessions")
 			return
 		}
 	}
 	if err := tx.Commit(r.Context()); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not complete staff account update")
+		writeJSONError(w, http.StatusInternalServerError, "Could not complete account update")
 		return
 	}
 	writeJSON(w, http.StatusOK, account)

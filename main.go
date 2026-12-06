@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -29,13 +28,6 @@ func main() {
 		SecureCookies: isProduction,
 		TrustProxy:    isProduction,
 	}
-
-	bootstrapCtx, cancelBootstrap := context.WithTimeout(context.Background(), 10*time.Second)
-	if err := bootstrapAdmin(bootstrapCtx, dbPool); err != nil {
-		cancelBootstrap()
-		log.Fatal("Administrator bootstrap failed: ", err)
-	}
-	cancelBootstrap()
 
 	handler := app.routes()
 

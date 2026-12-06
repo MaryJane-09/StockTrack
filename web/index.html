@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#17213a">
-  <meta name="description" content="Stockra — school inventory and borrowing management">
-  <title>Stockra — School Inventory Management</title>
+  <meta name="description" content="Stockra — inventory management for every organisation">
+  <title>Stockra — Inventory Management</title>
   <link rel="stylesheet" href="/assets/styles.css?v=20261206-4">
   <script src="/assets/app.js" defer></script>
 </head>
@@ -25,11 +25,14 @@
         <button class="nav-link" type="button" data-view="inventory">
           <span class="nav-symbol">▤</span><span>Inventory</span>
         </button>
-        <button class="nav-link" type="button" data-view="students">
-          <span class="nav-symbol">♙</span><span>Students</span>
+        <button class="nav-link" type="button" data-view="people">
+          <span class="nav-symbol">♙</span><span>People</span>
         </button>
         <button class="nav-link" type="button" data-view="borrowing">
-          <span class="nav-symbol">⇄</span><span>Borrowing</span>
+          <span class="nav-symbol">⇄</span><span>Asset assignments</span>
+        </button>
+        <button class="nav-link" type="button" data-view="stock-issues">
+          <span class="nav-symbol">↘</span><span>Stock usage</span>
         </button>
         <button class="nav-link" type="button" data-view="team" data-admin-only hidden>
           <span class="nav-symbol">♧</span><span>Team</span>
@@ -39,8 +42,8 @@
       <div class="sidebar-bottom">
         <div class="workspace-avatar">ST</div>
         <div class="workspace-copy">
-          <strong>Stockra workspace</strong>
-          <span>Inventory management</span>
+          <strong id="workspace-name">Organisation workspace</strong>
+          <span id="workspace-type">Inventory management</span>
         </div>
         <span class="workspace-dot" aria-label="Workspace active"></span>
       </div>
@@ -71,7 +74,7 @@
           <div>
             <p class="eyebrow" id="page-eyebrow">YOUR WORKSPACE</p>
             <h1 id="page-heading-title">Good to see you.</h1>
-            <p class="page-description" id="page-description">Here is what is happening across your inventory today.</p>
+            <p class="page-description" id="page-description">Here is what is happening across your organisation today.</p>
           </div>
           <div class="heading-actions" id="heading-actions">
             <button class="button button-primary" type="button" data-admin-only hidden data-open-dialog="item-dialog"><span class="button-plus">+</span> Add item</button>
@@ -86,14 +89,14 @@
               <div class="stat-foot">Items currently in your inventory</div>
             </article>
             <article class="stat-card">
-              <div class="stat-top"><span class="stat-label">Available units</span><span class="stat-icon icon-blue">▣</span></div>
+              <div class="stat-top"><span class="stat-label">Units on hand</span><span class="stat-icon icon-blue">▣</span></div>
               <div class="stat-value" id="stat-available">—</div>
-              <div class="stat-foot">Ready to be borrowed</div>
+              <div class="stat-foot">Available assets and consumable stock</div>
             </article>
             <article class="stat-card">
-              <div class="stat-top"><span class="stat-label">Borrowed units</span><span class="stat-icon icon-amber">⇄</span></div>
+              <div class="stat-top"><span class="stat-label">Assets assigned</span><span class="stat-icon icon-amber">⇄</span></div>
               <div class="stat-value" id="stat-borrowed">—</div>
-              <div class="stat-foot">Currently with students</div>
+              <div class="stat-foot">Reusable assets currently out</div>
             </article>
             <article class="stat-card">
               <div class="stat-top"><span class="stat-label">Low-stock items</span><span class="stat-icon icon-rose">!</span></div>
@@ -118,13 +121,13 @@
 
             <section class="panel panel-side">
               <div class="panel-heading">
-                <div><h2>Borrowing activity</h2><p>Items currently on loan</p></div>
-                <button class="icon-link" type="button" data-view="borrowing" aria-label="View borrowing">→</button>
+                <div><h2>Asset activity</h2><p>Reusable assets currently assigned</p></div>
+                <button class="icon-link" type="button" data-view="borrowing" aria-label="View asset assignments">→</button>
               </div>
               <div class="activity-list" id="overview-activity"><div class="table-message">Loading activity…</div></div>
             </section>
           </div>
-          <div class="overview-note"><span class="note-icon">✦</span><span><strong>Stay in control.</strong> Stockra keeps your inventory, student records and borrowing activity connected in one place.</span></div>
+          <div class="overview-note"><span class="note-icon">✦</span><span><strong>Stay in control.</strong> Stockra keeps your inventory, people and asset activity connected in one place.</span></div>
         </section>
 
         <section class="page-view" id="inventory-view" hidden>
@@ -144,15 +147,29 @@
           <p class="section-footnote">Archived items are kept in your records but are hidden from active inventory.</p>
         </section>
 
-        <section class="page-view" id="students-view" hidden>
+        <section class="page-view" id="people-view" hidden>
           <div class="toolbar">
-            <div class="toolbar-intro"><strong id="student-count">0 students</strong><span>Registered people who can borrow items</span></div>
-            </div>
+            <div class="toolbar-intro"><strong id="people-count">0 people</strong><span>Recipients, assignees and contacts for this organisation</span></div>
+          </div>
           <section class="panel">
             <div class="table-wrap">
               <table>
-                <thead><tr><th>STUDENT</th><th>STATUS</th></tr></thead>
-                <tbody id="students-table-body"><tr><td colspan="2" class="table-message">Loading students…</td></tr></tbody>
+                <thead><tr><th>NAME</th><th>STATUS</th></tr></thead>
+                <tbody id="people-table-body"><tr><td colspan="2" class="table-message">Loading people…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <section class="page-view" id="stock-issues-view" hidden>
+          <section class="panel">
+            <div class="panel-heading">
+              <div><h2>Issued consumables</h2><p>Stock permanently issued or used by this organisation</p></div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>ITEM</th><th>RECIPIENT</th><th>QUANTITY</th><th>NOTES</th><th>ISSUED AT</th></tr></thead>
+                <tbody id="stock-issues-table-body"><tr><td colspan="5" class="table-message">Loading stock issues…</td></tr></tbody>
               </table>
             </div>
           </section>
@@ -169,20 +186,20 @@
           <section class="panel borrowing-panel">
             <div class="table-wrap borrowing-table-wrap">
               <table>
-                <thead><tr><th>STUDENT</th><th>ITEM</th><th>QUANTITY</th><th>RETURNED</th><th>OUTSTANDING</th><th>DATE &amp; TIME</th><th class="align-right">STATUS / ACTION</th></tr></thead>
+                <thead><tr><th>PERSON</th><th>ASSET</th><th>QUANTITY</th><th>RETURNED</th><th>OUTSTANDING</th><th>DATE &amp; TIME</th><th class="align-right">STATUS / ACTION</th></tr></thead>
                 <tbody id="borrowing-table-body"><tr><td colspan="7" class="table-message">Loading borrowing records…</td></tr></tbody>
               </table>
             </div>
             <div class="borrowing-mobile-list" id="borrowing-mobile-list" aria-label="Borrowing records"></div>
           </section>
-          <p class="section-footnote">Partial returns are supported. A record is complete when its outstanding quantity reaches zero.</p>
+          <p class="section-footnote">Reusable assets can be assigned in full or in part and returned later. Consumable stock is issued through Stock usage.</p>
         </section>
         
         <section class="page-view" id="team-view" hidden>
           <div class="toolbar">
             <div class="toolbar-intro">
-              <strong id="staff-count">0 staff accounts</strong>
-              <span>Only administrators can create or disable staff accounts</span>
+              <strong id="staff-count">0 accounts</strong>
+              <span>Administrators can create or disable administrators and staff</span>
             </div>
           </div>
           <section class="panel">
@@ -193,7 +210,7 @@
               </table>
             </div>
           </section>
-          <p class="section-footnote">Disabled staff accounts cannot sign in. Their previous borrowing and inventory activity remains in the records.</p>
+          <p class="section-footnote">Disabled accounts cannot sign in to this organisation. Other organisation memberships are not affected.</p>
         </section>
       </div>
     </main>
@@ -207,34 +224,54 @@
       <div class="modal-heading"><div><p class="eyebrow">INVENTORY</p><h2>Add a new item</h2><p>Give the item a name and starting quantity.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
       <label class="field-label" for="item-name">Item name</label>
       <input class="form-control" id="item-name" name="name" type="text" placeholder="e.g. Laptop" maxlength="120" required>
+      <label class="field-label" for="item-type">Inventory type</label>
+      <select class="form-control" id="item-type" required>
+        <option value="asset">Reusable asset — assigned and returned</option>
+        <option value="stock">Consumable stock — issued and used</option>
+      </select>
       <label class="field-label" for="item-quantity">Starting quantity</label>
       <input class="form-control" id="item-quantity" name="quantity" type="number" min="0" step="1" value="1" required>
       <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Add item</button></div>
     </form>
   </dialog>
 
-  <dialog class="modal" id="student-dialog">
-    <form class="modal-form" id="student-form">
-      <div class="modal-heading"><div><p class="eyebrow">STUDENTS</p><h2>Register a student</h2><p>Add a student to the borrowing directory.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
-      <label class="field-label" for="student-name">Student name</label>
-      <input class="form-control" id="student-name" name="name" type="text" placeholder="Enter full name" maxlength="120" required>
-      <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Register student</button></div>
+  <dialog class="modal" id="person-dialog">
+    <form class="modal-form" id="person-form">
+      <div class="modal-heading"><div><p class="eyebrow">PEOPLE</p><h2>Add a person</h2><p>Add a recipient, assignee or contact to this organisation.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <label class="field-label" for="person-name">Full name</label>
+      <input class="form-control" id="person-name" name="name" type="text" placeholder="Enter full name" maxlength="120" required>
+      <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Add person</button></div>
     </form>
   </dialog>
 
   <dialog class="modal" id="borrow-dialog">
     <form class="modal-form" id="borrow-form">
-      <div class="modal-heading"><div><p class="eyebrow">BORROWING</p><h2>Record a borrowing</h2><p>Select a student and an available item.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
-      <label class="field-label" for="borrow-student">Student</label>
-      <select class="form-control" id="borrow-student" required><option value="">Select a student</option></select>
+      <div class="modal-heading"><div><p class="eyebrow">BORROWING</p><h2>Assign a reusable asset</h2><p>Select a person and an asset that is available.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <label class="field-label" for="borrow-person">Person</label>
+      <select class="form-control" id="borrow-person" required><option value="">Select a person</option></select>
       <label class="field-label" for="borrow-item">Item</label>
       <select class="form-control" id="borrow-item" required><option value="">Select an item</option></select>
-      <div class="dialog-context" id="borrow-selection-summary" aria-live="polite">Select a student and an item to review this borrowing.</div>
-      <div class="field-hint" id="borrow-stock-hint">Choose an item to see borrowing availability.</div>
+      <div class="dialog-context" id="borrow-selection-summary" aria-live="polite">Select a person and an asset to review this assignment.</div>
+      <div class="field-hint" id="borrow-stock-hint">Choose an asset to see availability.</div>
       <label class="field-label" for="borrow-quantity">Quantity</label>
       <input class="form-control" id="borrow-quantity" type="number" min="1" step="1" value="1" required>
       <p class="field-error" id="borrow-quantity-error" aria-live="polite"></p>
-      <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Confirm borrowing</button></div>
+      <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Assign asset</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="stock-issue-dialog">
+    <form class="modal-form" id="stock-issue-form">
+      <div class="modal-heading"><div><p class="eyebrow">CONSUMABLE STOCK</p><h2>Issue stock</h2><p>Record stock that is consumed, used or distributed. Issued quantities are removed from on-hand stock.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <label class="field-label" for="stock-issue-item">Consumable item</label>
+      <select class="form-control" id="stock-issue-item" required><option value="">Select consumable stock</option></select>
+      <label class="field-label" for="stock-issue-person">Recipient (optional)</label>
+      <select class="form-control" id="stock-issue-person"><option value="">No specific recipient</option></select>
+      <label class="field-label" for="stock-issue-quantity">Quantity to issue</label>
+      <input class="form-control" id="stock-issue-quantity" type="number" min="1" step="1" value="1" required>
+      <label class="field-label" for="stock-issue-notes">Notes (optional)</label>
+      <textarea class="form-control" id="stock-issue-notes" rows="3" maxlength="500" placeholder="Add a short note"></textarea>
+      <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Record issue</button></div>
     </form>
   </dialog>
 
@@ -266,14 +303,19 @@
 
   <dialog class="modal" id="staff-dialog">
     <form class="modal-form" id="staff-form">
-      <div class="modal-heading"><div><p class="eyebrow">TEAM MANAGEMENT</p><h2>Create a staff account</h2><p>Staff can register students, record borrowings and returns, and view inventory.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">TEAM MANAGEMENT</p><h2>Create an organisation account</h2><p>Choose whether this person will help administer the organisation or carry out daily operations.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
       <label class="field-label" for="staff-name">Full name</label>
       <input class="form-control" id="staff-name" name="full_name" type="text" placeholder="Enter full name" maxlength="120" autocomplete="name" required>
       <label class="field-label" for="staff-email">Email address</label>
       <input class="form-control" id="staff-email" name="email" type="email" placeholder="name@example.com" maxlength="254" autocomplete="email" required>
+      <label class="field-label" for="staff-role">Account role</label>
+      <select class="form-control" id="staff-role" required>
+        <option value="staff">Staff — daily inventory operations</option>
+        <option value="admin">Administrator — manage this organisation and its team</option>
+      </select>
       <label class="field-label" for="staff-password">Temporary password</label>
       <input class="form-control" id="staff-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
-      <p class="field-hint">Use at least 12 characters. Staff can change this password from their account after signing in.</p>
+      <p class="field-hint">Use at least 12 characters. The new account holder can change this password after signing in.</p>
       <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Create account</button></div>
     </form>
   </dialog>

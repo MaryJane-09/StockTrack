@@ -21,12 +21,16 @@ func (app *App) damageItemHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (app *App) adjustItemStock(w http.ResponseWriter, r *http.Request, action string) {
+	session, ok := currentAuthSession(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
 	itemID := r.PathValue("id")
 	if !isValidUUID(itemID) {
 		writeJSONError(w, http.StatusBadRequest, "A valid item UUID is required")
 		return
 	}
-
 	var input QuantityRequest
 	if err := decodeJSONBody(w, r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid JSON request body")
@@ -46,12 +50,13 @@ func (app *App) adjustItemStock(w http.ResponseWriter, r *http.Request, action s
 
 	var total, available int
 	var archived bool
+	var itemType string
 	err = tx.QueryRow(r.Context(), `
-		SELECT total_quantity, available_quantity, archived
+		SELECT total_quantity, available_quantity, archived, item_type
 		FROM items
-		WHERE id = $1::uuid
+		WHERE id = $1::uuid AND institution_id = $2::uuid
 		FOR UPDATE
-	`, itemID).Scan(&total, &available, &archived)
+	`, itemID, session.User.InstitutionID).Scan(&total, &available, &archived, &itemType)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSONError(w, http.StatusNotFound, "Item not found")
 		return
@@ -71,8 +76,8 @@ func (app *App) adjustItemStock(w http.ResponseWriter, r *http.Request, action s
 			UPDATE items
 			SET total_quantity = total_quantity + $1,
 			    available_quantity = available_quantity + $1
-			WHERE id = $2::uuid
-			RETURNING id::text, name, total_quantity,
+			WHERE id = $2::uuid AND institution_id = $3::uuid
+			RETURNING id::text, name, item_type, total_quantity,
 			          available_quantity, archived
 		`
 	} else {
@@ -84,16 +89,17 @@ func (app *App) adjustItemStock(w http.ResponseWriter, r *http.Request, action s
 			UPDATE items
 			SET total_quantity = total_quantity - $1,
 			    available_quantity = available_quantity - $1
-			WHERE id = $2::uuid
-			RETURNING id::text, name, total_quantity,
+			WHERE id = $2::uuid AND institution_id = $3::uuid
+			RETURNING id::text, name, item_type, total_quantity,
 			          available_quantity, archived
 		`
 	}
 
 	var item Item
-	err = tx.QueryRow(r.Context(), query, input.Quantity, itemID).Scan(
+	err = tx.QueryRow(r.Context(), query, input.Quantity, itemID, session.User.InstitutionID).Scan(
 		&item.ID,
 		&item.Name,
+		&item.ItemType,
 		&item.TotalQuantity,
 		&item.AvailableQuantity,
 		&item.Archived,
@@ -102,17 +108,20 @@ func (app *App) adjustItemStock(w http.ResponseWriter, r *http.Request, action s
 		writeJSONError(w, http.StatusInternalServerError, "Could not adjust item stock")
 		return
 	}
-
 	if err := tx.Commit(r.Context()); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Could not complete stock adjustment")
 		return
 	}
-
 	item.StockStatus = stockStatus(item.AvailableQuantity)
 	writeJSON(w, http.StatusOK, item)
 }
 
 func (app *App) archiveItemHandler(w http.ResponseWriter, r *http.Request) {
+	session, ok := currentAuthSession(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
 	itemID := r.PathValue("id")
 	if !isValidUUID(itemID) {
 		writeJSONError(w, http.StatusBadRequest, "A valid item UUID is required")
@@ -131,9 +140,9 @@ func (app *App) archiveItemHandler(w http.ResponseWriter, r *http.Request) {
 	err = tx.QueryRow(r.Context(), `
 		SELECT total_quantity, available_quantity, archived
 		FROM items
-		WHERE id = $1::uuid
+		WHERE id = $1::uuid AND institution_id = $2::uuid
 		FOR UPDATE
-	`, itemID).Scan(&total, &available, &archived)
+	`, itemID, session.User.InstitutionID).Scan(&total, &available, &archived)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSONError(w, http.StatusNotFound, "Item not found")
 		return
@@ -147,7 +156,7 @@ func (app *App) archiveItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if total != available {
-		writeJSONError(w, http.StatusConflict, "An item can only be archived when all borrowed units have been returned")
+		writeJSONError(w, http.StatusConflict, "An item can only be archived when all assigned or borrowed units have been returned")
 		return
 	}
 
@@ -155,12 +164,13 @@ func (app *App) archiveItemHandler(w http.ResponseWriter, r *http.Request) {
 	err = tx.QueryRow(r.Context(), `
 		UPDATE items
 		SET archived = TRUE
-		WHERE id = $1::uuid
-		RETURNING id::text, name, total_quantity,
+		WHERE id = $1::uuid AND institution_id = $2::uuid
+		RETURNING id::text, name, item_type, total_quantity,
 		          available_quantity, archived
-	`, itemID).Scan(
+	`, itemID, session.User.InstitutionID).Scan(
 		&item.ID,
 		&item.Name,
+		&item.ItemType,
 		&item.TotalQuantity,
 		&item.AvailableQuantity,
 		&item.Archived,
@@ -169,12 +179,10 @@ func (app *App) archiveItemHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "Could not archive item")
 		return
 	}
-
 	if err := tx.Commit(r.Context()); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Could not complete archive operation")
 		return
 	}
-
 	item.StockStatus = stockStatus(item.AvailableQuantity)
 	writeJSON(w, http.StatusOK, item)
 }
