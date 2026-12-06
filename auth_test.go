@@ -196,13 +196,21 @@ func TestRequestClientIP(t *testing.T) {
 	if got := requestClientIP(request, false); got != "198.51.100.20" {
 		t.Fatalf("without a trusted proxy, client IP = %q, want socket address", got)
 	}
-	if got := requestClientIP(request, true); got != "203.0.113.15" {
-		t.Fatalf("with a trusted proxy, client IP = %q, want first forwarded address", got)
+	if got := requestClientIP(request, true); got != "198.51.100.20" {
+		t.Fatalf("spoofable X-Forwarded-For must not be trusted, got %q", got)
 	}
 
-	request.Header.Set("X-Forwarded-For", "not-an-ip, 198.51.100.20")
+	request.Header.Set("CF-Connecting-IP", "203.0.113.44")
+	if got := requestClientIP(request, true); got != "203.0.113.44" {
+		t.Fatalf("with a trusted Render proxy, client IP = %q, want CF-Connecting-IP", got)
+	}
+	if got := requestClientIP(request, false); got != "198.51.100.20" {
+		t.Fatalf("without a trusted proxy, CF-Connecting-IP must be ignored, got %q", got)
+	}
+
+	request.Header.Set("CF-Connecting-IP", "not-an-ip")
 	if got := requestClientIP(request, true); got != "198.51.100.20" {
-		t.Fatalf("invalid forwarded IP should fall back to socket address, got %q", got)
+		t.Fatalf("invalid CF-Connecting-IP should fall back to socket address, got %q", got)
 	}
 }
 
