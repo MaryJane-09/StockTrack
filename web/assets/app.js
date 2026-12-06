@@ -67,6 +67,16 @@ function formatDate(value) {
   return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
 }
 
+function formatDateTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat(undefined, {
+    day: 'numeric', month: 'short', year: 'numeric',
+    hour: 'numeric', minute: '2-digit'
+  }).format(date);
+}
+
 function statusLabel(status) {
   if (status === 'low_stock') return 'Low stock';
   if (status === 'out_of_stock') return 'Out of stock';
@@ -171,6 +181,33 @@ function renderStudents() {
     : '<tr><td colspan="2" class="table-message">No students registered yet. Register a student before recording a borrowing.</td></tr>';
 }
 
+function borrowingCard(record) {
+  const outstanding = Number(record.outstanding_quantity);
+  const active = outstanding > 0;
+  const status = active
+    ? '<span class="status-pill status-low-stock">Active</span>'
+    : '<span class="status-pill status-in-stock">Complete</span>';
+  const action = active
+    ? '<button class="table-action borrowing-mobile-return" type="button" data-return-id="' + escapeHTML(record.id) + '" data-outstanding="' + outstanding + '">Record return</button>'
+    : '';
+  return '<article class="borrowing-mobile-card">' +
+    '<div class="borrowing-mobile-top">' +
+      '<div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(record.student_name)) + '</span><strong>' + escapeHTML(record.student_name) + '</strong></div>' +
+      status +
+    '</div>' +
+    '<div class="borrowing-mobile-item"><span>ITEM</span><strong>' + escapeHTML(record.item_name) + '</strong></div>' +
+    '<div class="borrowing-mobile-quantities">' +
+      '<div class="borrowing-mobile-quantity"><span>Borrowed</span><strong>' + Number(record.quantity) + '</strong></div>' +
+      '<div class="borrowing-mobile-quantity"><span>Returned</span><strong>' + Number(record.returned_quantity) + '</strong></div>' +
+      '<div class="borrowing-mobile-quantity is-outstanding"><span>Outstanding</span><strong>' + outstanding + '</strong></div>' +
+    '</div>' +
+    '<div class="borrowing-mobile-footer">' +
+      '<div class="borrowing-mobile-date"><span>Borrowed on</span><strong>' + escapeHTML(formatDateTime(record.borrowed_at)) + '</strong></div>' +
+      action +
+    '</div>' +
+  '</article>';
+}
+
 function renderBorrowing() {
   const filtered = state.records.filter(function (record) {
     if (state.recordStatus === 'active') return Number(record.outstanding_quantity) > 0;
@@ -180,20 +217,27 @@ function renderBorrowing() {
   $('#borrowing-table-body').innerHTML = filtered.length
     ? filtered.map(function (record) {
         const outstanding = Number(record.outstanding_quantity);
+        const status = outstanding > 0
+          ? '<span class="status-pill status-low-stock">Active</span>'
+          : '<span class="status-pill status-in-stock">Complete</span>';
         const action = outstanding > 0
           ? '<button class="table-action" type="button" data-return-id="' + escapeHTML(record.id) + '" data-outstanding="' + outstanding + '">Record return</button>'
-          : '<span class="status-pill status-in-stock">Complete</span>';
+          : '';
         return '<tr>' +
           '<td><div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(record.student_name)) + '</span><strong>' + escapeHTML(record.student_name) + '</strong></div></td>' +
           '<td>' + escapeHTML(record.item_name) + '</td>' +
           '<td>' + Number(record.quantity) + '</td>' +
           '<td>' + Number(record.returned_quantity) + '</td>' +
           '<td><strong>' + outstanding + '</strong></td>' +
-          '<td>' + formatDate(record.borrowed_at) + '</td>' +
-          '<td class="align-right">' + action + '</td>' +
+          '<td>' + escapeHTML(formatDateTime(record.borrowed_at)) + '</td>' +
+          '<td class="align-right"><div class="borrowing-table-actions">' + status + action + '</div></td>' +
         '</tr>';
       }).join('')
     : '<tr><td colspan="7" class="table-message">No borrowing records found for this filter.</td></tr>';
+
+  $('#borrowing-mobile-list').innerHTML = filtered.length
+    ? filtered.map(borrowingCard).join('')
+    : '<div class="borrowing-mobile-empty">No borrowing records found for this filter.</div>';
 }
 
 async function refreshData() {
