@@ -561,6 +561,27 @@ func TestMultiTenantMigrationPreservesExistingSchoolData(t *testing.T) {
 	if compatSessionInstitution != legacyInstitution {
 		t.Fatalf("legacy session assigned to institution %s, want %s", compatSessionInstitution, legacyInstitution)
 	}
+
+	// The old application creates users without setting a tenant context.
+	// The migration trigger should attach those accounts to the legacy workspace.
+	var legacyStaffID string
+	if err := db.QueryRow(ctx, `
+		INSERT INTO users (full_name, email, password_hash, role)
+		VALUES ('Legacy Staff', 'legacy-staff@example.test', 'test-hash', 'staff')
+		RETURNING id::text
+	`).Scan(&legacyStaffID); err != nil {
+		t.Fatalf("insert user through old application path: %v", err)
+	}
+	var legacyStaffInstitution string
+	if err := db.QueryRow(ctx, `
+		SELECT institution_id::text FROM institution_memberships
+		WHERE user_id = $1::uuid AND role = 'staff'
+	`, legacyStaffID).Scan(&legacyStaffInstitution); err != nil {
+		t.Fatalf("read compatibility staff membership: %v", err)
+	}
+	if legacyStaffInstitution != legacyInstitution {
+		t.Fatalf("legacy staff assigned to institution %s, want %s", legacyStaffInstitution, legacyInstitution)
+	}
 }
 
 func TestOrganisationRegistrationAndTenantIsolation(t *testing.T) {
@@ -660,6 +681,15 @@ func TestOrganisationRegistrationAndTenantIsolation(t *testing.T) {
 		}
 		if membershipCount != 1 {
 			t.Fatalf("organisation admin membership count=%d, want 1", membershipCount)
+		}
+		var totalMemberships int
+		if err := db.QueryRow(context.Background(), `
+			SELECT COUNT(*) FROM institution_memberships WHERE user_id = $1::uuid
+		`, user.ID).Scan(&totalMemberships); err != nil {
+			t.Fatalf("count all admin memberships: %v", err)
+		}
+		if totalMemberships != 1 {
+			t.Fatalf("registration created %d memberships for one organisation, want exactly 1", totalMemberships)
 		}
 	}
 
