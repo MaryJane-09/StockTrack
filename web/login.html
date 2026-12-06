@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17213a">
+  <meta name="description" content="Sign in to Stockra school inventory management">
+  <title>Sign in — Stockra</title>
+  <link rel="stylesheet" href="/assets/styles.css?v=20261206-auth">
+  <script src="/assets/login.js" defer></script>
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <a class="login-brand" href="/login" aria-label="Stockra sign in">
+      <span class="brand-mark">S</span>
+      <span class="brand-name">Stockra</span>
+    </a>
+
+    <div class="login-heading">
+      <p class="eyebrow">WORKSPACE ACCESS</p>
+      <h1>Welcome back.</h1>
+      <p>Sign in with the account provided by your Stockra administrator.</p>
+    </div>
+
+    <form class="login-form" id="login-form">
+      <label class="field-label" for="login-email">Email address</label>
+      <input class="form-control" id="login-email" name="email" type="email"
+        placeholder="you@example.com" autocomplete="username" maxlength="254" required>
+
+      <label class="field-label" for="login-password">Password</label>
+      <input class="form-control" id="login-password" name="password" type="password"
+        placeholder="Enter your password" autocomplete="current-password" maxlength="128" required>
+
+      <p class="login-error" id="login-error" role="alert" hidden></p>
+      <button class="button button-primary login-submit" id="login-submit" type="submit">Sign in</button>
+    </form>
+
+    <p class="login-footnote">Access is managed by your Stockra administrator. There is no public registration.</p>
+  </main>
+</body>
+</html>
