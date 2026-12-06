@@ -670,16 +670,22 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
+	session, ok := currentAuthSession(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
 
 	if r.Method == http.MethodGet {
 		rows, err := app.DB.Query(r.Context(), `
-			SELECT id::text, full_name, email, role, is_active, created_at
-			FROM users
-			WHERE role = 'staff'
-			ORDER BY created_at DESC
-		`)
+			SELECT u.id::text, u.full_name, u.email, m.role, m.is_active, u.created_at
+			FROM institution_memberships m
+			JOIN users u ON u.id = m.user_id
+			WHERE m.institution_id = $1::uuid
+			ORDER BY CASE m.role WHEN 'admin' THEN 0 ELSE 1 END, u.full_name
+		`, session.User.InstitutionID)
 		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "Could not retrieve staff accounts")
+			writeJSONError(w, http.StatusInternalServerError, "Could not retrieve institution accounts")
 			return
 		}
 		defer rows.Close()
@@ -695,13 +701,13 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 				&account.IsActive,
 				&account.CreatedAt,
 			); err != nil {
-				writeJSONError(w, http.StatusInternalServerError, "Could not read staff accounts")
+				writeJSONError(w, http.StatusInternalServerError, "Could not read institution accounts")
 				return
 			}
 			accounts = append(accounts, account)
 		}
 		if err := rows.Err(); err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "Could not read staff accounts")
+			writeJSONError(w, http.StatusInternalServerError, "Could not read institution accounts")
 			return
 		}
 		writeJSON(w, http.StatusOK, accounts)
@@ -710,7 +716,7 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 
 	var input createStaffRequest
 	if err := decodeJSONBody(w, r, &input); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Invalid staff account request")
+		writeJSONError(w, http.StatusBadRequest, "Invalid account request")
 		return
 	}
 	input.FullName = strings.TrimSpace(input.FullName)
@@ -719,13 +725,15 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "A full name and valid email address are required")
 		return
 	}
-	if err := validatePassword(input.Password); err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
+	if input.Role == "" {
+		input.Role = "staff"
+	}
+	if input.Role != "admin" && input.Role != "staff" {
+		writeJSONError(w, http.StatusBadRequest, "Account role must be admin or staff")
 		return
 	}
-	session, ok := currentAuthSession(r)
-	if !ok {
-		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+	if err := validatePassword(input.Password); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	passwordHash, err := hashPassword(input.Password)
@@ -734,18 +742,23 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	tx, err := app.DB.Begin(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not start account creation")
+		return
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
 	var account staffAccount
-	err = app.DB.QueryRow(r.Context(), `
-		INSERT INTO users (full_name, email, password_hash, role, created_by)
-		VALUES ($1, $2, $3, 'staff', $4::uuid)
+	err = tx.QueryRow(r.Context(), `
+		INSERT INTO users (full_name, email, password_hash, role, is_active, created_by)
+		VALUES ($1, $2, $3, $4, TRUE, $5::uuid)
 		ON CONFLICT (email) DO NOTHING
-		RETURNING id::text, full_name, email, role, is_active, created_at
-	`, input.FullName, email, passwordHash, session.User.ID).Scan(
+		RETURNING id::text, full_name, email, created_at
+	`, input.FullName, email, passwordHash, input.Role, session.User.ID).Scan(
 		&account.ID,
 		&account.FullName,
 		&account.Email,
-		&account.Role,
-		&account.IsActive,
 		&account.CreatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -753,9 +766,25 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not create staff account")
+		writeJSONError(w, http.StatusInternalServerError, "Could not create account")
 		return
 	}
+
+	_, err = tx.Exec(r.Context(), `
+		INSERT INTO institution_memberships (institution_id, user_id, role, created_by)
+		VALUES ($1::uuid, $2::uuid, $3, $4::uuid)
+	`, session.User.InstitutionID, account.ID, input.Role, session.User.ID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not assign account to this organisation")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not complete account creation")
+		return
+	}
+
+	account.Role = input.Role
+	account.IsActive = true
 	writeJSON(w, http.StatusCreated, account)
 }
 
@@ -765,9 +794,14 @@ func (app *App) updateStaffStatusHandler(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
+	session, ok := currentAuthSession(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
 	userID := r.PathValue("id")
 	if !isValidUUID(userID) {
-		writeJSONError(w, http.StatusBadRequest, "A valid user UUID is required")
+		writeJSONError(w, http.StatusBadRequest, "A valid account UUID is required")
 		return
 	}
 
@@ -776,45 +810,75 @@ func (app *App) updateStaffStatusHandler(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusBadRequest, "Provide an is_active value")
 		return
 	}
+	if userID == session.User.ID && !*input.IsActive {
+		writeJSONError(w, http.StatusConflict, "You cannot disable your own account while signed in")
+		return
+	}
 
 	tx, err := app.DB.Begin(r.Context())
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not start staff account update")
+		writeJSONError(w, http.StatusInternalServerError, "Could not start account update")
 		return
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	var accountRole string
+	err = tx.QueryRow(r.Context(), `
+		SELECT role FROM institution_memberships
+		WHERE user_id = $1::uuid AND institution_id = $2::uuid
+		FOR UPDATE
+	`, userID, session.User.InstitutionID).Scan(&accountRole)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeJSONError(w, http.StatusNotFound, "Account not found in this organisation")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not retrieve account")
+		return
+	}
+
+	if accountRole == "admin" && !*input.IsActive {
+		var activeAdmins int
+		if err := tx.QueryRow(r.Context(), `
+			SELECT COUNT(*) FROM institution_memberships
+			WHERE institution_id = $1::uuid AND role = 'admin' AND is_active = TRUE
+		`, session.User.InstitutionID).Scan(&activeAdmins); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not verify administrator access")
+			return
+		}
+		if activeAdmins <= 1 {
+			writeJSONError(w, http.StatusConflict, "An organisation must keep at least one active administrator")
+			return
+		}
+	}
+
 	var account staffAccount
 	err = tx.QueryRow(r.Context(), `
-		UPDATE users
-		SET is_active = $1, updated_at = NOW()
-		WHERE id = $2::uuid AND role = 'staff'
-		RETURNING id::text, full_name, email, role, is_active, created_at
-	`, *input.IsActive, userID).Scan(
+		UPDATE institution_memberships
+		SET is_active = $1
+		WHERE user_id = $2::uuid AND institution_id = $3::uuid
+		RETURNING user_id::text, role, is_active, created_at
+	`, *input.IsActive, userID, session.User.InstitutionID).Scan(
 		&account.ID,
-		&account.FullName,
-		&account.Email,
 		&account.Role,
 		&account.IsActive,
 		&account.CreatedAt,
 	)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeJSONError(w, http.StatusNotFound, "Staff account not found")
-		return
-	}
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not update staff account")
+		writeJSONError(w, http.StatusInternalServerError, "Could not update account")
 		return
 	}
-
 	if !*input.IsActive {
-		if _, err := tx.Exec(r.Context(), `DELETE FROM user_sessions WHERE user_id = $1::uuid`, userID); err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "Could not revoke the staff account sessions")
+		if _, err := tx.Exec(r.Context(), `
+			DELETE FROM user_sessions
+			WHERE user_id = $1::uuid AND institution_id = $2::uuid
+		`, userID, session.User.InstitutionID); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not revoke account sessions")
 			return
 		}
 	}
 	if err := tx.Commit(r.Context()); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not complete staff account update")
+		writeJSONError(w, http.StatusInternalServerError, "Could not complete account update")
 		return
 	}
 	writeJSON(w, http.StatusOK, account)
