@@ -42,11 +42,13 @@ CREATE TABLE IF NOT EXISTS auth_login_attempts (
     id BIGSERIAL PRIMARY KEY,
     email_hash BYTEA NOT NULL
         CHECK (OCTET_LENGTH(email_hash) = 32),
+    client_ip_hash BYTEA NOT NULL
+        CHECK (OCTET_LENGTH(client_ip_hash) = 32),
     attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_auth_login_attempts_email_time
-    ON auth_login_attempts(email_hash, attempted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_auth_login_attempts_ip_time
+    ON auth_login_attempts(client_ip_hash, attempted_at DESC);
 
-CREATE INDEX IF NOT EXISTS idx_auth_login_attempts_attempted_at
-    ON auth_login_attempts(attempted_at);
+CREATE INDEX IF NOT EXISTS idx_auth_login_attempts_ip_email_time
+    ON auth_login_attempts(client_ip_hash, email_hash, attempted_at DESC);
