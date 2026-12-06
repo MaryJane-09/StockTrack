@@ -98,16 +98,42 @@ function itemRow(item, withActions) {
   '</tr>';
 }
 
+function inventoryCard(item) {
+  const borrowed = Number(item.total_quantity) > Number(item.available_quantity);
+  const itemId = escapeHTML(item.id);
+  return '<article class="inventory-mobile-card">' +
+    '<div class="inventory-mobile-card-heading">' +
+      '<div class="item-cell"><span class="item-avatar">' + escapeHTML(initials(item.name)) + '</span><div class="item-copy"><strong>' + escapeHTML(item.name) + '</strong><span>Inventory item</span></div></div>' +
+      '<span class="status-pill ' + statusClass(item.stock_status) + '">' + statusLabel(item.stock_status) + '</span>' +
+    '</div>' +
+    '<div class="inventory-mobile-metrics">' +
+      '<div class="inventory-mobile-metric"><span>Total stock</span><strong>' + Number(item.total_quantity) + '</strong></div>' +
+      '<div class="inventory-mobile-metric"><span>Available</span><strong>' + Number(item.available_quantity) + '</strong></div>' +
+    '</div>' +
+    '<div class="inventory-mobile-actions">' +
+      '<button class="table-action" type="button" data-stock-action="restock" data-id="' + itemId + '">Restock</button>' +
+      '<button class="table-action" type="button" data-stock-action="damage" data-id="' + itemId + '">Damage</button>' +
+      '<button class="table-action danger" type="button" data-archive-id="' + itemId + '"' + (borrowed ? ' disabled title="Return all borrowed units before archiving"' : '') + '>Archive</button>' +
+    '</div>' +
+    (borrowed ? '<p class="inventory-mobile-note">Return all borrowed units before archiving this item.</p>' : '') +
+  '</article>';
+}
+
 function renderInventory() {
   const query = ($('#inventory-search').value || '').trim().toLowerCase();
   const filtered = state.items.filter(function (item) {
     return item.name.toLowerCase().includes(query);
   });
   $('#inventory-count').textContent = filtered.length + (filtered.length === 1 ? ' item' : ' items');
+  const emptyMessage = query ? 'No items match your search.' : 'Your active inventory is empty. Add your first item to get started.';
   const body = $('#inventory-table-body');
   body.innerHTML = filtered.length
     ? filtered.map(function (item) { return itemRow(item, true); }).join('')
-    : '<tr><td colspan="5" class="table-message">' + (query ? 'No items match your search.' : 'Your active inventory is empty. Add your first item to get started.') + '</td></tr>';
+    : '<tr><td colspan="5" class="table-message">' + emptyMessage + '</td></tr>';
+
+  $('#inventory-mobile-list').innerHTML = filtered.length
+    ? filtered.map(inventoryCard).join('')
+    : '<div class="inventory-mobile-empty">' + emptyMessage + '</div>';
 
   const preview = state.items.slice(0, 5);
   $('#overview-inventory-body').innerHTML = preview.length
