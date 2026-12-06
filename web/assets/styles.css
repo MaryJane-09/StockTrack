@@ -281,11 +281,9 @@ tbody tr:hover { background: #fcfcff; }
   .account-details strong { max-width: 120px; }
 }
 @media (max-width: 560px) {
-  .account-menu { gap: 6px; margin-right: 9px; }
-  .account-details strong { max-width: 82px; font-size: 10px; }
-  .account-details span { display: none; }
+  .account-menu { gap: 6px; margin-right: 0; }
+  .account-details, .connection-pill { display: none; }
   .logout-button { min-height: 30px; padding: 0 7px; font-size: 9px; }
-  .connection-pill { padding: 6px 7px; font-size: 9px; }
   .login-card { padding: 29px 23px; }
   .login-brand { margin-bottom: 34px; }
   .login-heading h1 { font-size: 25px; }
