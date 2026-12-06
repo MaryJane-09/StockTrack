@@ -242,7 +242,7 @@ function borrowingCard(record) {
     '</div>' +
     '<div class="borrowing-mobile-item"><span>ITEM</span><strong>' + escapeHTML(record.item_name) + '</strong></div>' +
     '<div class="borrowing-mobile-quantities">' +
-      '<div class="borrowing-mobile-quantity"><span>Borrowed</span><strong>' + Number(record.quantity) + '</strong></div>' +
+      '<div class="borrowing-mobile-quantity"><span>Assigned</span><strong>' + Number(record.quantity) + '</strong></div>' +
       '<div class="borrowing-mobile-quantity"><span>Returned</span><strong>' + Number(record.returned_quantity) + '</strong></div>' +
       '<div class="borrowing-mobile-quantity is-outstanding"><span>Outstanding</span><strong>' + outstanding + '</strong></div>' +
     '</div>' +
