@@ -200,9 +200,11 @@
       <select class="form-control" id="borrow-student" required><option value="">Select a student</option></select>
       <label class="field-label" for="borrow-item">Item</label>
       <select class="form-control" id="borrow-item" required><option value="">Select an item</option></select>
+      <div class="dialog-context" id="borrow-selection-summary" aria-live="polite">Select a student and an item to review this borrowing.</div>
       <div class="field-hint" id="borrow-stock-hint">Choose an item to see borrowing availability.</div>
       <label class="field-label" for="borrow-quantity">Quantity</label>
       <input class="form-control" id="borrow-quantity" type="number" min="1" step="1" value="1" required>
+      <p class="field-error" id="borrow-quantity-error" aria-live="polite"></p>
       <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Confirm borrowing</button></div>
     </form>
   </dialog>
@@ -223,9 +225,12 @@
     <form class="modal-form" id="return-form">
       <div class="modal-heading"><div><p class="eyebrow">BORROWING</p><h2>Record a return</h2><p>Enter how many units are being returned now.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
       <input id="return-record-id" type="hidden">
+      <div class="dialog-context" id="return-record-context" aria-live="polite"></div>
       <div class="return-summary"><span>Outstanding quantity</span><strong id="return-outstanding">0</strong></div>
       <label class="field-label" for="return-quantity">Quantity being returned</label>
       <input class="form-control" id="return-quantity" type="number" min="1" step="1" value="1" required>
+      <p class="field-hint" id="return-quantity-hint"></p>
+      <p class="field-error" id="return-quantity-error" aria-live="polite"></p>
       <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Confirm return</button></div>
     </form>
   </dialog>
