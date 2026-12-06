@@ -70,7 +70,7 @@ $$;
 -- Move the school-specific directory to a neutral people table without losing IDs.
 -- Keep an automatically updatable students view so the old application can run
 -- until the new organisation-aware release is deployed.
-DO $
+DO $migration$
 BEGIN
     IF to_regclass('people') IS NULL AND to_regclass('students') IS NOT NULL THEN
         ALTER TABLE students RENAME TO people;
@@ -80,7 +80,7 @@ BEGIN
         EXECUTE 'CREATE VIEW students AS SELECT id, name FROM people';
     END IF;
 END
-$;
+$migration$;
 
 ALTER TABLE items
     ADD COLUMN IF NOT EXISTS institution_id UUID;
