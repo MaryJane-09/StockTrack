@@ -586,7 +586,7 @@ func TestMultiTenantMigrationPreservesExistingSchoolData(t *testing.T) {
 
 func TestOrganisationRegistrationAndTenantIsolation(t *testing.T) {
 	db := newStockraMigrationTestDB(t)
-	migration, err = os.ReadFile("migrations/004_multi_tenant_inventory.sql")
+	migration, err := os.ReadFile("migrations/004_multi_tenant_inventory.sql")
 	if err != nil {
 		t.Fatalf("read multi-tenant migration: %v", err)
 	}
@@ -635,7 +635,7 @@ func TestOrganisationRegistrationAndTenantIsolation(t *testing.T) {
 
 	// Rerunning the migration after tenant registration must not attach either
 	// new organisation's Admin to the legacy Stockra workspace.
-	migration, err := os.ReadFile("migrations/004_multi_tenant_inventory.sql")
+	migration, err = os.ReadFile("migrations/004_multi_tenant_inventory.sql")
 	if err != nil {
 		t.Fatalf("read repeat multi-tenant migration: %v", err)
 	}
