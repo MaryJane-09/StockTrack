@@ -1,0 +1,448 @@
+const state = {
+  items: [],
+  students: [],
+  records: [],
+  dashboard: {},
+  recordStatus: 'all',
+  activeView: 'overview'
+};
+
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => Array.from(document.querySelectorAll(selector));
+
+async function apiRequest(path, options) {
+  const response = await fetch(path, options || {});
+  const raw = await response.text();
+  let data = null;
+  if (raw) {
+    try { data = JSON.parse(raw); } catch (_) { data = { error: raw }; }
+  }
+  if (!response.ok) {
+    throw new Error((data && data.error) || 'The request could not be completed.');
+  }
+  return data;
+}
+
+function jsonOptions(method, body) {
+  return {
+    method: method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  };
+}
+
+function escapeHTML(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, function (character) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character];
+  });
+}
+
+function initials(name) {
+  return String(name || '?').trim().split(/\s+/).slice(0, 2).map(function (part) {
+    return part.charAt(0).toUpperCase();
+  }).join('') || '?';
+}
+
+function showToast(message, isError) {
+  const toast = document.createElement('div');
+  toast.className = 'toast' + (isError ? ' is-error' : '');
+  toast.textContent = message;
+  $('#toast-region').appendChild(toast);
+  window.setTimeout(function () { toast.remove(); }, 3800);
+}
+
+function openDialog(id) {
+  const dialog = document.getElementById(id);
+  if (dialog && typeof dialog.showModal === 'function') dialog.showModal();
+}
+
+function closeDialog(dialog) {
+  if (dialog && typeof dialog.close === 'function') dialog.close();
+}
+
+function formatDate(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
+}
+
+function statusLabel(status) {
+  if (status === 'low_stock') return 'Low stock';
+  if (status === 'out_of_stock') return 'Out of stock';
+  return 'In stock';
+}
+
+function statusClass(status) {
+  if (status === 'low_stock') return 'status-low-stock';
+  if (status === 'out_of_stock') return 'status-out-of-stock';
+  return 'status-in-stock';
+}
+
+function itemRow(item, withActions) {
+  const name = escapeHTML(item.name);
+  const borrowed = Number(item.total_quantity) > Number(item.available_quantity);
+  const actions = withActions ? (
+    '<div class="row-actions">' +
+      '<button class="table-action" type="button" data-stock-action="restock" data-id="' + escapeHTML(item.id) + '">Restock</button>' +
+      '<button class="table-action" type="button" data-stock-action="damage" data-id="' + escapeHTML(item.id) + '">Damage</button>' +
+      '<button class="table-action danger" type="button" data-archive-id="' + escapeHTML(item.id) + '"' + (borrowed ? ' disabled title="All borrowed units must be returned first"' : '') + '>Archive</button>' +
+    '</div>'
+  ) : '';
+  return '<tr>' +
+    '<td><div class="item-cell"><span class="item-avatar">' + escapeHTML(initials(item.name)) + '</span><div class="item-copy"><strong>' + name + '</strong><span>Inventory item</span></div></div></td>' +
+    '<td>' + Number(item.total_quantity) + '</td>' +
+    '<td><strong>' + Number(item.available_quantity) + '</strong></td>' +
+    '<td><span class="status-pill ' + statusClass(item.stock_status) + '">' + statusLabel(item.stock_status) + '</span></td>' +
+    (withActions ? '<td class="align-right">' + actions + '</td>' : '') +
+  '</tr>';
+}
+
+function renderInventory() {
+  const query = ($('#inventory-search').value || '').trim().toLowerCase();
+  const filtered = state.items.filter(function (item) {
+    return item.name.toLowerCase().includes(query);
+  });
+  $('#inventory-count').textContent = filtered.length + (filtered.length === 1 ? ' item' : ' items');
+  const body = $('#inventory-table-body');
+  body.innerHTML = filtered.length
+    ? filtered.map(function (item) { return itemRow(item, true); }).join('')
+    : '<tr><td colspan="5" class="table-message">' + (query ? 'No items match your search.' : 'Your active inventory is empty. Add your first item to get started.') + '</td></tr>';
+
+  const preview = state.items.slice(0, 5);
+  $('#overview-inventory-body').innerHTML = preview.length
+    ? preview.map(function (item) { return itemRow(item, false); }).join('')
+    : '<tr><td colspan="4" class="table-message">No active items yet. Add an item to start building your inventory.</td></tr>';
+}
+
+function renderDashboard() {
+  const stats = state.dashboard || {};
+  $('#stat-item-types').textContent = Number(stats.active_item_types || 0).toLocaleString();
+  $('#stat-available').textContent = Number(stats.available_units || 0).toLocaleString();
+  $('#stat-borrowed').textContent = Number(stats.borrowed_units || 0).toLocaleString();
+  $('#stat-low-stock').textContent = Number(stats.low_stock_items || 0).toLocaleString();
+
+  const activeRecords = state.records.filter(function (record) {
+    return Number(record.outstanding_quantity) > 0;
+  }).slice(0, 5);
+  $('#overview-activity').innerHTML = activeRecords.length
+    ? activeRecords.map(function (record) {
+        return '<div class="activity-item">' +
+          '<span class="activity-avatar">' + escapeHTML(initials(record.student_name)) + '</span>' +
+          '<div class="activity-copy"><strong>' + escapeHTML(record.student_name) + '</strong><span>' + escapeHTML(record.item_name) + ' · ' + formatDate(record.borrowed_at) + '</span></div>' +
+          '<span class="activity-quantity">' + Number(record.outstanding_quantity) + ' out</span>' +
+        '</div>';
+      }).join('')
+    : '<div class="table-message">No items are currently on loan.</div>';
+}
+
+function renderStudents() {
+  $('#student-count').textContent = state.students.length + (state.students.length === 1 ? ' student' : ' students');
+  $('#students-table-body').innerHTML = state.students.length
+    ? state.students.map(function (student) {
+        return '<tr><td><div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(student.name)) + '</span><strong>' + escapeHTML(student.name) + '</strong></div></td><td><span class="status-pill status-in-stock">Registered</span></td></tr>';
+      }).join('')
+    : '<tr><td colspan="2" class="table-message">No students registered yet. Register a student before recording a borrowing.</td></tr>';
+}
+
+function renderBorrowing() {
+  const filtered = state.records.filter(function (record) {
+    if (state.recordStatus === 'active') return Number(record.outstanding_quantity) > 0;
+    if (state.recordStatus === 'returned') return Number(record.outstanding_quantity) === 0;
+    return true;
+  });
+  $('#borrowing-table-body').innerHTML = filtered.length
+    ? filtered.map(function (record) {
+        const outstanding = Number(record.outstanding_quantity);
+        const action = outstanding > 0
+          ? '<button class="table-action" type="button" data-return-id="' + escapeHTML(record.id) + '" data-outstanding="' + outstanding + '">Record return</button>'
+          : '<span class="status-pill status-in-stock">Complete</span>';
+        return '<tr>' +
+          '<td><div class="student-cell"><span class="student-avatar">' + escapeHTML(initials(record.student_name)) + '</span><strong>' + escapeHTML(record.student_name) + '</strong></div></td>' +
+          '<td>' + escapeHTML(record.item_name) + '</td>' +
+          '<td>' + Number(record.quantity) + '</td>' +
+          '<td>' + Number(record.returned_quantity) + '</td>' +
+          '<td><strong>' + outstanding + '</strong></td>' +
+          '<td>' + formatDate(record.borrowed_at) + '</td>' +
+          '<td class="align-right">' + action + '</td>' +
+        '</tr>';
+      }).join('')
+    : '<tr><td colspan="7" class="table-message">No borrowing records found for this filter.</td></tr>';
+}
+
+async function refreshData() {
+  try {
+    const results = await Promise.all([
+      apiRequest('/api/dashboard'),
+      apiRequest('/api/items'),
+      apiRequest('/api/students'),
+      apiRequest('/api/borrow-records')
+    ]);
+    state.dashboard = results[0] || {};
+    state.items = results[1] || [];
+    state.students = results[2] || [];
+    state.records = results[3] || [];
+    renderDashboard();
+    renderInventory();
+    renderStudents();
+    renderBorrowing();
+    populateBorrowOptions();
+    $('#connection-status').classList.remove('is-offline');
+    $('#connection-status').innerHTML = '<span class="connection-dot"></span>Connected';
+  } catch (error) {
+    $('#connection-status').classList.add('is-offline');
+    $('#connection-status').innerHTML = '<span class="connection-dot"></span>Connection issue';
+    showToast(error.message || 'Could not load StockTrack data.', true);
+  }
+}
+
+function populateBorrowOptions() {
+  const studentSelect = $('#borrow-student');
+  const itemSelect = $('#borrow-item');
+  studentSelect.innerHTML = '<option value="">Select a student</option>' + state.students.map(function (student) {
+    return '<option value="' + escapeHTML(student.id) + '">' + escapeHTML(student.name) + '</option>';
+  }).join('');
+  const eligibleItems = state.items.filter(function (item) { return Number(item.available_quantity) > 3; });
+  itemSelect.innerHTML = '<option value="">Select an item</option>' + eligibleItems.map(function (item) {
+    return '<option value="' + escapeHTML(item.id) + '" data-available="' + Number(item.available_quantity) + '">' + escapeHTML(item.name) + ' — ' + Number(item.available_quantity) + ' available</option>';
+  }).join('');
+  if (!state.students.length) {
+    studentSelect.innerHTML = '<option value="">Register a student first</option>';
+  }
+  if (!eligibleItems.length) {
+    itemSelect.innerHTML = '<option value="">No items currently eligible to borrow</option>';
+  }
+  updateBorrowQuantityLimit();
+}
+
+function updateBorrowQuantityLimit() {
+  const selected = $('#borrow-item').selectedOptions[0];
+  const available = selected ? Number(selected.dataset.available || 0) : 0;
+  const maxBorrow = Math.max(0, available - 3);
+  const quantity = $('#borrow-quantity');
+  quantity.max = String(maxBorrow || 1);
+  if (Number(quantity.value) > maxBorrow && maxBorrow > 0) quantity.value = String(maxBorrow);
+  $('#borrow-stock-hint').textContent = available
+    ? available + ' units available. At least 3 units must remain in stock after borrowing.'
+    : 'Choose an item to see borrowing availability.';
+}
+
+function showView(view) {
+  const names = {
+    overview: ['Overview', 'YOUR WORKSPACE', 'Good to see you.', 'Here is what is happening across your inventory today.'],
+    inventory: ['Inventory', 'INVENTORY MANAGEMENT', 'Your inventory', 'Keep track of every item, quantity and stock adjustment.'],
+    students: ['Students', 'STUDENT DIRECTORY', 'Student directory', 'Manage the students who can borrow your resources.'],
+    borrowing: ['Borrowing', 'BORROWING MANAGEMENT', 'Borrowing records', 'Track items on loan and record returns.']
+  };
+  const config = names[view] || names.overview;
+  state.activeView = view;
+  $$('.page-view').forEach(function (section) {
+    const visible = section.id === view + '-view';
+    section.hidden = !visible;
+    section.classList.toggle('is-visible', visible);
+  });
+  $$('.nav-link').forEach(function (button) {
+    button.classList.toggle('is-active', button.dataset.view === view);
+  });
+  $('#page-title').textContent = config[0];
+  $('#page-eyebrow').textContent = config[1];
+  $('#page-heading-title').textContent = config[2];
+  $('#page-description').textContent = config[3];
+  const headingActions = $('#heading-actions');
+  if (view === 'overview' || view === 'inventory') {
+    headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="item-dialog"><span class="button-plus">+</span> Add item</button>';
+  } else if (view === 'students') {
+    headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="student-dialog"><span class="button-plus">+</span> Register student</button>';
+  } else {
+    headingActions.innerHTML = '<button class="button button-primary" type="button" data-open-dialog="borrow-dialog"><span class="button-plus">+</span> Record borrowing</button>';
+  }
+  $('#sidebar').classList.remove('is-open');
+  $('#sidebar-scrim').classList.remove('is-visible');
+}
+
+function openStockDialog(action, itemId) {
+  const item = state.items.find(function (entry) { return entry.id === itemId; });
+  if (!item) return;
+  $('#stock-item-id').value = itemId;
+  $('#stock-action').value = action;
+  $('#stock-item-name').textContent = item.name;
+  $('#stock-dialog-title').textContent = action === 'restock' ? 'Restock item' : 'Record damaged stock';
+  $('#stock-dialog-description').textContent = action === 'restock'
+    ? 'Add new units to your total and available stock.'
+    : 'Remove damaged units from your usable inventory.';
+  $('#stock-submit').textContent = action === 'restock' ? 'Add stock' : 'Remove damaged units';
+  $('#stock-quantity').value = '1';
+  $('#stock-quantity').max = action === 'damage' ? String(item.available_quantity) : '';
+  openDialog('stock-dialog');
+}
+
+function openReturnDialog(recordId, outstanding) {
+  $('#return-record-id').value = recordId;
+  $('#return-outstanding').textContent = String(outstanding);
+  $('#return-quantity').value = '1';
+  $('#return-quantity').max = String(outstanding);
+  openDialog('return-dialog');
+}
+
+function setDate() {
+  $('#current-date').textContent = new Intl.DateTimeFormat(undefined, {
+    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'
+  }).format(new Date());
+}
+
+document.addEventListener('click', async function (event) {
+  const viewButton = event.target.closest('[data-view]');
+  if (viewButton) {
+    showView(viewButton.dataset.view);
+    return;
+  }
+
+  const openButton = event.target.closest('[data-open-dialog]');
+  if (openButton) {
+    if (openButton.dataset.openDialog === 'borrow-dialog') populateBorrowOptions();
+    openDialog(openButton.dataset.openDialog);
+    return;
+  }
+
+  const closeButton = event.target.closest('[data-close-dialog]');
+  if (closeButton) {
+    closeDialog(closeButton.closest('dialog'));
+    return;
+  }
+
+  const stockButton = event.target.closest('[data-stock-action]');
+  if (stockButton) {
+    openStockDialog(stockButton.dataset.stockAction, stockButton.dataset.id);
+    return;
+  }
+
+  const archiveButton = event.target.closest('[data-archive-id]');
+  if (archiveButton) {
+    if (!window.confirm('Archive this item? It will disappear from active inventory, but its borrowing history will be preserved.')) return;
+    try {
+      await apiRequest('/api/items/' + encodeURIComponent(archiveButton.dataset.archiveId) + '/archive', { method: 'POST' });
+      showToast('Item archived. Its history has been preserved.');
+      await refreshData();
+    } catch (error) { showToast(error.message, true); }
+    return;
+  }
+
+  const returnButton = event.target.closest('[data-return-id]');
+  if (returnButton) {
+    openReturnDialog(returnButton.dataset.returnId, Number(returnButton.dataset.outstanding));
+    return;
+  }
+
+  const filterButton = event.target.closest('[data-record-status]');
+  if (filterButton) {
+    state.recordStatus = filterButton.dataset.recordStatus;
+    $$('.filter-tab').forEach(function (button) {
+      button.classList.toggle('is-selected', button === filterButton);
+    });
+    renderBorrowing();
+  }
+});
+
+$('#inventory-search').addEventListener('input', renderInventory);
+$('#borrow-item').addEventListener('change', updateBorrowQuantityLimit);
+
+$('#item-form').addEventListener('submit', async function (event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const name = $('#item-name').value.trim();
+  const quantity = Number($('#item-quantity').value);
+  if (!name || !Number.isInteger(quantity) || quantity < 0) {
+    showToast('Enter an item name and a valid starting quantity.', true);
+    return;
+  }
+  try {
+    await apiRequest('/api/items', jsonOptions('POST', { name: name, quantity: quantity }));
+    closeDialog($('#item-dialog'));
+    form.reset();
+    $('#item-quantity').value = '1';
+    showToast('Item added to your inventory.');
+    await refreshData();
+  } catch (error) { showToast(error.message, true); }
+});
+
+$('#student-form').addEventListener('submit', async function (event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const name = $('#student-name').value.trim();
+  if (!name) { showToast('Enter the student name.', true); return; }
+  try {
+    await apiRequest('/api/students', jsonOptions('POST', { name: name }));
+    closeDialog($('#student-dialog'));
+    form.reset();
+    showToast('Student registered successfully.');
+    await refreshData();
+  } catch (error) { showToast(error.message, true); }
+});
+
+$('#borrow-form').addEventListener('submit', async function (event) {
+  event.preventDefault();
+  const studentId = $('#borrow-student').value;
+  const itemId = $('#borrow-item').value;
+  const quantity = Number($('#borrow-quantity').value);
+  const selected = $('#borrow-item').selectedOptions[0];
+  const available = selected ? Number(selected.dataset.available || 0) : 0;
+  if (!studentId || !itemId || !Number.isInteger(quantity) || quantity < 1 || quantity > available - 3) {
+    showToast('Choose a student, an eligible item and a valid quantity. At least 3 units must remain.', true);
+    return;
+  }
+  try {
+    await apiRequest('/api/borrow-records', jsonOptions('POST', {
+      student_id: studentId, item_id: itemId, quantity: quantity
+    }));
+    closeDialog($('#borrow-dialog'));
+    event.currentTarget.reset();
+    showToast('Borrowing recorded successfully.');
+    await refreshData();
+  } catch (error) { showToast(error.message, true); }
+});
+
+$('#stock-form').addEventListener('submit', async function (event) {
+  event.preventDefault();
+  const itemId = $('#stock-item-id').value;
+  const action = $('#stock-action').value;
+  const quantity = Number($('#stock-quantity').value);
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    showToast('Enter a quantity greater than zero.', true);
+    return;
+  }
+  try {
+    await apiRequest('/api/items/' + encodeURIComponent(itemId) + '/' + action, jsonOptions('POST', { quantity: quantity }));
+    closeDialog($('#stock-dialog'));
+    showToast(action === 'restock' ? 'Stock updated successfully.' : 'Damaged stock removed.');
+    await refreshData();
+  } catch (error) { showToast(error.message, true); }
+});
+
+$('#return-form').addEventListener('submit', async function (event) {
+  event.preventDefault();
+  const recordId = $('#return-record-id').value;
+  const quantity = Number($('#return-quantity').value);
+  const outstanding = Number($('#return-outstanding').textContent);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > outstanding) {
+    showToast('Return quantity must be between 1 and the outstanding quantity.', true);
+    return;
+  }
+  try {
+    await apiRequest('/api/borrow-records/' + encodeURIComponent(recordId) + '/return', jsonOptions('POST', { quantity: quantity }));
+    closeDialog($('#return-dialog'));
+    showToast('Return recorded successfully.');
+    await refreshData();
+  } catch (error) { showToast(error.message, true); }
+});
+
+$('#mobile-menu').addEventListener('click', function () {
+  $('#sidebar').classList.add('is-open');
+  $('#sidebar-scrim').classList.add('is-visible');
+});
+$('#sidebar-scrim').addEventListener('click', function () {
+  $('#sidebar').classList.remove('is-open');
+  $('#sidebar-scrim').classList.remove('is-visible');
+});
+
+setDate();
+refreshData();
