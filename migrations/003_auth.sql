@@ -52,3 +52,6 @@ CREATE INDEX IF NOT EXISTS idx_auth_login_attempts_ip_time
 
 CREATE INDEX IF NOT EXISTS idx_auth_login_attempts_ip_email_time
     ON auth_login_attempts(client_ip_hash, email_hash, attempted_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_auth_login_attempts_attempted_at
+    ON auth_login_attempts(attempted_at);
