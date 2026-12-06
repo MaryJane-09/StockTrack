@@ -26,7 +26,7 @@ func stockStatus(available int) string {
 }
 
 func canBorrow(available, requested int) bool {
-	return requested > 0 && requested <= available && available-requested >= 3
+	return requested > 0 && requested <= available
 }
 
 func canReturn(outstanding, returned int) bool {
