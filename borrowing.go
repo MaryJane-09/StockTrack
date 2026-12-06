@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -20,15 +21,15 @@ type ReturnBorrowRecordRequest struct {
 }
 
 type BorrowRecord struct {
-	ID                 string    `json:"id"`
-	StudentID          string    `json:"student_id"`
-	StudentName        string    `json:"student_name"`
-	ItemID             string    `json:"item_id"`
-	ItemName           string    `json:"item_name"`
-	Quantity           int       `json:"quantity"`
-	ReturnedQuantity   int       `json:"returned_quantity"`
-	OutstandingQuantity int      `json:"outstanding_quantity"`
-	BorrowedAt         time.Time `json:"borrowed_at"`
+	ID                  string    `json:"id"`
+	StudentID           string    `json:"student_id"`
+	StudentName         string    `json:"student_name"`
+	ItemID              string    `json:"item_id"`
+	ItemName            string    `json:"item_name"`
+	Quantity            int       `json:"quantity"`
+	ReturnedQuantity    int       `json:"returned_quantity"`
+	OutstandingQuantity int       `json:"outstanding_quantity"`
+	BorrowedAt          time.Time `json:"borrowed_at"`
 }
 
 func (app *App) borrowRecordsHandler(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +73,7 @@ func (app *App) createBorrowRecord(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "Could not start borrowing transaction")
 		return
 	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	var studentName string
 	err = tx.QueryRow(r.Context(), `
@@ -108,7 +109,7 @@ func (app *App) createBorrowRecord(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusConflict, "Insufficient available stock")
 		return
 	}
-	if available-input.Quantity < 3 {
+	if !canBorrow(available, input.Quantity) {
 		writeJSONError(w, http.StatusConflict, "At least 3 units must remain available after borrowing")
 		return
 	}
@@ -231,7 +232,7 @@ func (app *App) returnBorrowRecordHandler(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusInternalServerError, "Could not start return transaction")
 		return
 	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	var itemID string
 	var borrowedQuantity, returnedQuantity int
@@ -251,7 +252,7 @@ func (app *App) returnBorrowRecordHandler(w http.ResponseWriter, r *http.Request
 	}
 
 	outstanding := borrowedQuantity - returnedQuantity
-	if input.Quantity > outstanding {
+	if !canReturn(outstanding, input.Quantity) {
 		writeJSONError(w, http.StatusConflict, "Return quantity exceeds the outstanding borrowed quantity")
 		return
 	}
