@@ -121,13 +121,14 @@
             <div class="search-field"><span>⌕</span><input id="inventory-search" type="search" placeholder="Search items..." autocomplete="off"></div>
             <div class="toolbar-meta" id="inventory-count">0 items</div>
           </div>
-          <section class="panel">
-            <div class="table-wrap">
+          <section class="panel inventory-panel">
+            <div class="table-wrap inventory-table-wrap">
               <table>
                 <thead><tr><th>ITEM</th><th>TOTAL STOCK</th><th>AVAILABLE</th><th>STATUS</th><th class="align-right">ACTIONS</th></tr></thead>
                 <tbody id="inventory-table-body"><tr><td colspan="5" class="table-message">Loading inventory…</td></tr></tbody>
               </table>
             </div>
+            <div class="inventory-mobile-list" id="inventory-mobile-list" aria-label="Inventory items"></div>
           </section>
           <p class="section-footnote">Archived items are kept in your records but are hidden from active inventory.</p>
         </section>
