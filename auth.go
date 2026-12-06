@@ -7,8 +7,10 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/mail"
 	"net/url"
@@ -427,45 +429,100 @@ func (app *App) loginPageHandler(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, "web/login.html")
 }
 
-const loginAttemptLimit = 10
+const (
+	loginAttemptLimit   = 10
+	loginIPAttemptLimit = 60
+	loginAttemptWindow  = 15 * time.Minute
+)
 
 func emailAttemptDigest(email string) [32]byte {
-	return sha256.Sum256([]byte(email))
+	return sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(email))))
 }
 
-func (app *App) loginRateLimited(ctx context.Context, email string) (bool, error) {
-	digest := emailAttemptDigest(email)
-	var attempts int
-	err := app.DB.QueryRow(ctx, `
-		SELECT COUNT(*)
-		FROM auth_login_attempts
-		WHERE email_hash = $1
-		  AND attempted_at > NOW() - INTERVAL '15 minutes'
-	`, digest[:]).Scan(&attempts)
+func requestClientIP(r *http.Request, trustProxy bool) string {
+	if trustProxy {
+		forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
+		if forwarded != "" {
+			first := strings.TrimSpace(strings.Split(forwarded, ",")[0])
+			if parsed := net.ParseIP(first); parsed != nil {
+				return parsed.String()
+			}
+		}
+	}
+
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return false, err
+		host = strings.TrimSpace(r.RemoteAddr)
 	}
-	return attempts >= loginAttemptLimit, nil
+	if parsed := net.ParseIP(host); parsed != nil {
+		return parsed.String()
+	}
+	if host == "" {
+		return "unknown"
+	}
+	return host
 }
 
-func (app *App) recordLoginFailure(ctx context.Context, email string) error {
-	digest := emailAttemptDigest(email)
-	if _, err := app.DB.Exec(ctx, `
-		INSERT INTO auth_login_attempts (email_hash) VALUES ($1)
-	`, digest[:]); err != nil {
-		return err
-	}
-	_, _ = app.DB.Exec(ctx, `
-		DELETE FROM auth_login_attempts
-		WHERE attempted_at < NOW() - INTERVAL '1 day'
-	`)
-	return nil
-}
+// reserveLoginAttempt atomically applies both per-email/IP and per-IP limits.
+// The transaction-scoped advisory lock serializes reservations from the same IP,
+// so simultaneous requests cannot all pass the count check before they are recorded.
+func (app *App) reserveLoginAttempt(ctx context.Context, email, clientIP string) (bool, error) {
+	emailHash := emailAttemptDigest(email)
+	ipHash := sha256.Sum256([]byte(clientIP))
+	lockKey := int64(binary.BigEndian.Uint64(ipHash[:8]))
 
-func (app *App) clearLoginFailures(ctx context.Context, email string) error {
-	digest := emailAttemptDigest(email)
-	_, err := app.DB.Exec(ctx, `DELETE FROM auth_login_attempts WHERE email_hash = $1`, digest[:])
-	return err
+	tx, err := app.DB.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("start login attempt transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, lockKey); err != nil {
+		return false, fmt.Errorf("lock login attempt bucket: %w", err)
+	}
+
+	var emailIPAttempts, ipAttempts int
+	err = tx.QueryRow(ctx, `
+		SELECT COUNT(*) FILTER (WHERE email_hash = $1), COUNT(*)
+		FROM auth_login_attempts
+		WHERE client_ip_hash = $2
+		  AND attempted_at > NOW() - INTERVAL '15 minutes'
+	`, emailHash[:], ipHash[:]).Scan(&emailIPAttempts, &ipAttempts)
+	if err != nil {
+		return false, fmt.Errorf("count recent login attempts: %w", err)
+	}
+
+	if emailIPAttempts >= loginAttemptLimit || ipAttempts >= loginIPAttemptLimit {
+		if err := tx.Commit(ctx); err != nil {
+			return false, fmt.Errorf("finish limited login attempt: %w", err)
+		}
+		return true, nil
+	}
+
+	var attemptID int64
+	err = tx.QueryRow(ctx, `
+		INSERT INTO auth_login_attempts (email_hash, client_ip_hash)
+		VALUES ($1, $2)
+		RETURNING id
+	`, emailHash[:], ipHash[:]).Scan(&attemptID)
+	if err != nil {
+		return false, fmt.Errorf("record login attempt: %w", err)
+	}
+
+	// Periodically remove old events without running a cleanup delete on every request.
+	if attemptID%100 == 0 {
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM auth_login_attempts
+			WHERE attempted_at < NOW() - INTERVAL '1 day'
+		`); err != nil {
+			return false, fmt.Errorf("clean old login attempts: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("commit login attempt: %w", err)
+	}
+	return false, nil
 }
 
 func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
@@ -486,13 +543,13 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "Invalid login request")
 		return
 	}
-	email, err := normalizeEmail(input.Email)
-	if err != nil {
-		writeJSONError(w, http.StatusUnauthorized, "Email or password is incorrect")
-		return
+	email, emailErr := normalizeEmail(input.Email)
+	attemptEmail := strings.ToLower(strings.TrimSpace(input.Email))
+	if emailErr == nil {
+		attemptEmail = email
 	}
-
-	limited, err := app.loginRateLimited(r.Context(), email)
+	clientIP := requestClientIP(r, app.TrustProxy)
+	limited, err := app.reserveLoginAttempt(r.Context(), attemptEmail, clientIP)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Could not sign in")
 		return
@@ -501,11 +558,7 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusTooManyRequests, "Too many sign-in attempts. Try again in 15 minutes.")
 		return
 	}
-	if len(input.Password) == 0 || len(input.Password) > maxPasswordLength {
-		if err := app.recordLoginFailure(r.Context(), email); err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "Could not sign in")
-			return
-		}
+	if emailErr != nil || len(input.Password) == 0 || len(input.Password) > maxPasswordLength {
 		writeJSONError(w, http.StatusUnauthorized, "Email or password is incorrect")
 		return
 	}
@@ -547,10 +600,6 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := app.clearLoginFailures(r.Context(), email); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Could not complete sign-in")
-		return
-	}
 	if err := app.createSession(w, r, user); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Could not create a secure session")
 		return
