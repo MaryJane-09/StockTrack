@@ -498,6 +498,69 @@ func TestMultiTenantMigrationPreservesExistingSchoolData(t *testing.T) {
 	if membershipRole != "admin" {
 		t.Fatalf("legacy administrator role = %q, want admin", membershipRole)
 	}
+
+	// The old students route can continue writing through the compatibility view.
+	var compatPersonID string
+	if err := db.QueryRow(ctx, `
+		INSERT INTO students (name) VALUES ('Legacy Compatibility Person')
+		RETURNING id::text
+	`).Scan(&compatPersonID); err != nil {
+		t.Fatalf("insert through legacy students view: %v", err)
+	}
+	var compatPersonInstitution string
+	if err := db.QueryRow(ctx, `
+		SELECT institution_id::text FROM people WHERE id = $1::uuid
+	`, compatPersonID).Scan(&compatPersonInstitution); err != nil {
+		t.Fatalf("read compatibility person tenant: %v", err)
+	}
+	if compatPersonInstitution != legacyInstitution {
+		t.Fatalf("legacy students view wrote to institution %s, want %s", compatPersonInstitution, legacyInstitution)
+	}
+
+	// The old app can create an item without passing the new institution_id.
+	var compatItemID, compatItemInstitution string
+	if err := db.QueryRow(ctx, `
+		INSERT INTO items (name, total_quantity, available_quantity)
+		VALUES ('Legacy App Insert', 2, 2)
+		RETURNING id::text, institution_id::text
+	`).Scan(&compatItemID, &compatItemInstitution); err != nil {
+		t.Fatalf("insert item using old schema: %v", err)
+	}
+	if compatItemInstitution != legacyInstitution {
+		t.Fatalf("legacy item insert wrote to institution %s, want %s", compatItemInstitution, legacyInstitution)
+	}
+
+	// Both old student_id writes and new person_id reads must remain connected.
+	var compatRecordPersonID, compatRecordInstitution string
+	if err := db.QueryRow(ctx, `
+		INSERT INTO borrow_records (student_id, item_id, quantity)
+		VALUES ($1::uuid, $2::uuid, 1)
+		RETURNING person_id::text, institution_id::text
+	`, compatPersonID, compatItemID).Scan(&compatRecordPersonID, &compatRecordInstitution); err != nil {
+		t.Fatalf("insert borrowing using old schema: %v", err)
+	}
+	if compatRecordPersonID != compatPersonID || compatRecordInstitution != legacyInstitution {
+		t.Fatalf("legacy borrow insert did not sync tenant/person: person=%s institution=%s", compatRecordPersonID, compatRecordInstitution)
+	}
+
+	// The existing version's session insert omits institution_id; the migration
+	// assigns those sessions to the preserved workspace until the new app deploys.
+	var compatSessionInstitution string
+	if err := db.QueryRow(ctx, `
+		INSERT INTO user_sessions (user_id, token_hash, csrf_token_hash, expires_at)
+		VALUES (
+			$1::uuid,
+			decode(repeat('02', 32), 'hex'),
+			decode(repeat('03', 32), 'hex'),
+			NOW() + INTERVAL '1 hour'
+		)
+		RETURNING institution_id::text
+	`, userID).Scan(&compatSessionInstitution); err != nil {
+		t.Fatalf("insert session using old schema: %v", err)
+	}
+	if compatSessionInstitution != legacyInstitution {
+		t.Fatalf("legacy session assigned to institution %s, want %s", compatSessionInstitution, legacyInstitution)
+	}
 }
 
 func TestOrganisationRegistrationAndTenantIsolation(t *testing.T) {
