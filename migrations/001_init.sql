@@ -1,5 +1,5 @@
 -- StockTrack initial schema.
--- Run this file once in the Supabase SQL Editor.
+-- Run migrations in order in the Supabase SQL Editor.
 
 CREATE TABLE IF NOT EXISTS items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS items (
 );
 
 CREATE TABLE IF NOT EXISTS students (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid()
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL CHECK (LENGTH(TRIM(name)) > 0)
 );
 
 CREATE TABLE IF NOT EXISTS borrow_records (
