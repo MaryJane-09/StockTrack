@@ -440,12 +440,12 @@ func emailAttemptDigest(email string) [32]byte {
 
 func requestClientIP(r *http.Request, trustProxy bool) string {
 	if trustProxy {
-		forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
-		if forwarded != "" {
-			first := strings.TrimSpace(strings.Split(forwarded, ",")[0])
-			if parsed := net.ParseIP(first); parsed != nil {
-				return parsed.String()
-			}
+		// Render routes public traffic through Cloudflare, which overwrites this
+		// header with the visitor's address. Do not parse X-Forwarded-For: callers
+		// can supply a spoofed leftmost value that Cloudflare appends to.
+		clientIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))
+		if parsed := net.ParseIP(clientIP); parsed != nil {
+			return parsed.String()
 		}
 	}
 
