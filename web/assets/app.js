@@ -586,6 +586,7 @@ $('#staff-form').addEventListener('submit', async function (event) {
 
 $('#change-password-form').addEventListener('submit', async function (event) {
   event.preventDefault();
+  const form = event.currentTarget;
   const currentPassword = $('#current-password').value;
   const newPassword = $('#new-password').value;
   if (!currentPassword || newPassword.length < 12 || newPassword.length > 128) {
@@ -598,7 +599,7 @@ $('#change-password-form').addEventListener('submit', async function (event) {
       new_password: newPassword
     }));
     closeDialog($('#change-password-dialog'));
-    event.currentTarget.reset();
+    form.reset();
     showToast('Password updated. Sign in again with your new password.');
     window.location.replace('/login');
   } catch (error) { showToast(error.message, true); }
