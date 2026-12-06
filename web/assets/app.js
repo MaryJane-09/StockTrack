@@ -395,7 +395,7 @@ $('#borrow-form').addEventListener('submit', async function (event) {
       student_id: studentId, item_id: itemId, quantity: quantity
     }));
     closeDialog($('#borrow-dialog'));
-    event.currentTarget.reset();
+    $('#borrow-form').reset();
     showToast('Borrowing recorded successfully.');
     await refreshData();
   } catch (error) { showToast(error.message, true); }
