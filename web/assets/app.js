@@ -302,9 +302,11 @@ function updateBorrowQuantityLimit() {
   $('#borrow-selection-summary').textContent = studentName && itemName
     ? 'Borrowing for ' + studentName + ' · ' + itemName
     : 'Select a student and an item to review this borrowing.';
+  const quantityHasValue = quantity.value.trim() !== '';
   const currentQuantity = Number(quantity.value);
-  $('#borrow-quantity-error').textContent = maxBorrow > 0 && currentQuantity > maxBorrow
-    ? 'You can borrow up to ' + maxBorrow + ' units.'
+  $('#borrow-quantity-error').textContent = selected && quantityHasValue &&
+    (!Number.isInteger(currentQuantity) || currentQuantity < 1 || currentQuantity > maxBorrow)
+    ? 'Enter a whole number between 1 and ' + maxBorrow + '.'
     : '';
 }
 
