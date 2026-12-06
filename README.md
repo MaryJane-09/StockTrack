@@ -57,7 +57,7 @@ The local server starts at [http://localhost:8080](http://localhost:8080).
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection URI |
-| `APP_ENV` | Set to `production` when hosted over HTTPS so authentication cookies use the Secure flag |
+| `APP_ENV` | Set to `production` on Render to enable Secure cookies and trust Render's forwarded client IP header |
 | `ADMIN_BOOTSTRAP_NAME` | Full name for the first administrator; used only when no admin account exists |
 | `ADMIN_BOOTSTRAP_EMAIL` | Email address for the first administrator |
 | `ADMIN_BOOTSTRAP_PASSWORD` | Initial administrator password; must contain at least 12 characters |
