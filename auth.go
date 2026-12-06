@@ -426,7 +426,52 @@ func (app *App) loginPageHandler(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, "web/login.html")
 }
 
+const (
+	loginAttemptLimit  = 10
+	loginAttemptWindow = 15 * time.Minute
+)
+
+func emailAttemptDigest(email string) [32]byte {
+	return sha256.Sum256([]byte(email))
+}
+
+func (app *App) loginRateLimited(ctx context.Context, email string) (bool, error) {
+	digest := emailAttemptDigest(email)
+	var attempts int
+	err := app.DB.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM auth_login_attempts
+		WHERE email_hash = $1
+		  AND attempted_at > NOW() - INTERVAL '15 minutes'
+	`, digest[:]).Scan(&attempts)
+	if err != nil {
+		return false, err
+	}
+	return attempts >= loginAttemptLimit, nil
+}
+
+func (app *App) recordLoginFailure(ctx context.Context, email string) error {
+	digest := emailAttemptDigest(email)
+	if _, err := app.DB.Exec(ctx, `
+		INSERT INTO auth_login_attempts (email_hash) VALUES ($1)
+	`, digest[:]); err != nil {
+		return err
+	}
+	_, _ = app.DB.Exec(ctx, `
+		DELETE FROM auth_login_attempts
+		WHERE attempted_at < NOW() - INTERVAL '1 day'
+	`)
+	return nil
+}
+
+func (app *App) clearLoginFailures(ctx context.Context, email string) error {
+	digest := emailAttemptDigest(email)
+	_, err := app.DB.Exec(ctx, `DELETE FROM auth_login_attempts WHERE email_hash = $1`, digest[:])
+	return err
+}
+
 func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
@@ -444,7 +489,25 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email, err := normalizeEmail(input.Email)
-	if err != nil || len(input.Password) == 0 || len(input.Password) > maxPasswordLength {
+	if err != nil {
+		writeJSONError(w, http.StatusUnauthorized, "Email or password is incorrect")
+		return
+	}
+
+	limited, err := app.loginRateLimited(r.Context(), email)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not sign in")
+		return
+	}
+	if limited {
+		writeJSONError(w, http.StatusTooManyRequests, "Too many sign-in attempts. Try again in 15 minutes.")
+		return
+	}
+	if len(input.Password) == 0 || len(input.Password) > maxPasswordLength {
+		if err := app.recordLoginFailure(r.Context(), email); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not sign in")
+			return
+		}
 		writeJSONError(w, http.StatusUnauthorized, "Email or password is incorrect")
 		return
 	}
@@ -466,6 +529,10 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		burnPasswordVerification("stockra-invalid-login-password")
+		if err := app.recordLoginFailure(r.Context(), email); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not sign in")
+			return
+		}
 		writeJSONError(w, http.StatusUnauthorized, "Email or password is incorrect")
 		return
 	}
@@ -474,10 +541,18 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !verifyPassword(input.Password, passwordHash) || !isActive {
+		if err := app.recordLoginFailure(r.Context(), email); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not sign in")
+			return
+		}
 		writeJSONError(w, http.StatusUnauthorized, "Email or password is incorrect")
 		return
 	}
 
+	if err := app.clearLoginFailures(r.Context(), email); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not complete sign-in")
+		return
+	}
 	if err := app.createSession(w, r, user); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Could not create a secure session")
 		return
