@@ -9,7 +9,8 @@ import (
 )
 
 type App struct {
-	DB *pgxpool.Pool
+	DB            *pgxpool.Pool
+	SecureCookies bool
 }
 
 func (app *App) routes() http.Handler {
@@ -40,6 +41,7 @@ func (app *App) homeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w.Header().Set("Cache-Control", "no-store")
 	http.ServeFile(w, r, "web/index.html")
 }
 
