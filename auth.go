@@ -539,6 +539,16 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 
 	var input loginRequest
 	if err := decodeJSONBody(w, r, &input); err != nil {
+		clientIP := requestClientIP(r, app.TrustProxy)
+		limited, reserveErr := app.reserveLoginAttempt(r.Context(), "", clientIP)
+		if reserveErr != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not sign in")
+			return
+		}
+		if limited {
+			writeJSONError(w, http.StatusTooManyRequests, "Too many sign-in attempts. Try again in 15 minutes.")
+			return
+		}
 		writeJSONError(w, http.StatusBadRequest, "Invalid login request")
 		return
 	}
