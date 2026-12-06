@@ -1,6 +1,6 @@
 # Stockra
 
-A small inventory management application for schools and organisations.
+A school inventory management application for schools and educational organisations.
 
 ## Stack
 
@@ -19,6 +19,7 @@ A small inventory management application for schools and organisations.
 - Archive items after all borrowed units have been returned.
 - Database transactions and row locks protect stock changes from concurrent borrowing and returns.
 - PostgreSQL constraints protect quantity and relationship integrity.
+- Organisation workspace data model, with organisation ownership for users, inventory, students, and borrowing records.
 
 Borrowing is only allowed when at least 3 units will remain available. Exactly 3 remaining units is allowed. Low stock means 3 or fewer available units; zero is reported as out of stock.
 
@@ -42,6 +43,7 @@ Start the Go server and open [http://localhost:8080](http://localhost:8080) to u
    - `001_init.sql`
    - `002_student_names.sql`
    - `003_auth.sql`
+   - `004_organization_workspaces.sql`
 6. Install dependencies and start the server:
 
 ```powershell
@@ -51,6 +53,8 @@ go run .
 ```
 
 The local server starts at [http://localhost:8080](http://localhost:8080).
+
+**Migration note:** `004_organization_workspaces.sql` adds organisation ownership and membership records. Existing users, inventory, students, and borrowing records are assigned to a legacy workspace named **My School** so existing data relationships are preserved. This migration is the database foundation for organisation-aware registration and access enforcement; do not treat it alone as a completed multi-tenant release.
 
 ## Environment variables
 
@@ -69,7 +73,7 @@ The bootstrap variables are ignored after an administrator account exists. Keep 
 
 Stockra can run as a Go web service on Render.
 
-1. Create a new **Web Service** and connect the `MaryJane-09/StockTrack` repository on the `main` branch.
+1. Create a new **Web Service** and connect the `MaryJane-09/StockTrack` repository on the `feature/stockra-organisation-workspaces` branch while testing this work, or `main` for the stable release.
 2. Select **Go** as the runtime.
 3. Use this build command:
 
@@ -199,7 +203,7 @@ Restocking increases total and available quantities. Removing damaged stock decr
 
 ## Accounts and permissions
 
-Stockra uses individual email/password accounts. There is no public registration page: the first administrator is created from the private bootstrap environment variables, and administrators create staff accounts from the Team page.
+Stockra currently uses individual email/password accounts. There is no public registration page yet: the first administrator is created from the private bootstrap environment variables, and administrators create staff accounts from the Team page. Organisation-aware registration and request-level tenant enforcement are the next implementation steps; the organisation migration does not by itself make the current API safe for multiple schools.
 
 | Action | Admin | Staff |
 |---|---:|---:|
