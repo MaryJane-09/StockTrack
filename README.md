@@ -59,6 +59,22 @@ The server starts at [http://localhost:8080](http://localhost:8080).
 
 Never commit the real `.env` file. The repository contains only a placeholder in `.env.example`.
 
+## Suggested demo walkthrough
+
+Use demo data and a local instance for a short presentation:
+
+1. Start the server with `go run .` and open [http://localhost:8080](http://localhost:8080).
+2. Show the Overview dashboard and its current inventory and borrowing totals.
+3. In Inventory, add an item such as **Demo Laptop** with a quantity of **10**.
+4. In Students, register **Demo Student**.
+5. In Borrowing, record a loan of **2 Demo Laptops** for Demo Student. The app keeps at least 3 units available.
+6. Record a return of **1** to demonstrate a partial return. Show that the record remains active and the outstanding quantity is 1.
+7. Return the final unit. Show that the record becomes complete and available stock returns to 10.
+8. Return to Overview to show the updated totals.
+
+If time allows, demonstrate restocking and recording damaged stock from the Inventory page. Use a separate demo item if you want to show archiving, because archived items are removed from the active inventory list.
+
+
 ## API
 
 All request and response bodies use JSON.
