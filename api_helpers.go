@@ -25,6 +25,18 @@ func stockStatus(available int) string {
 	}
 }
 
+func canBorrow(available, requested int) bool {
+	return requested > 0 && requested <= available && available-requested >= 3
+}
+
+func canReturn(outstanding, returned int) bool {
+	return returned > 0 && returned <= outstanding
+}
+
+func canRemoveDamaged(available, damaged int) bool {
+	return damaged > 0 && damaged <= available
+}
+
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, destination any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 
