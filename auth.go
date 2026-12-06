@@ -69,6 +69,11 @@ type updateStaffStatusRequest struct {
 	IsActive *bool `json:"is_active"`
 }
 
+type changePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
+}
+
 func bootstrapAdmin(ctx context.Context, db *pgxpool.Pool) error {
 	var adminCount int
 	if err := db.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&adminCount); err != nil {
@@ -666,4 +671,79 @@ func (app *App) updateStaffStatusHandler(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, account)
+}
+
+func (app *App) changePasswordHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+
+	session, ok := currentAuthSession(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
+	var input changePasswordRequest
+	if err := decodeJSONBody(w, r, &input); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Invalid password change request")
+		return
+	}
+	if err := validatePassword(input.NewPassword); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if input.CurrentPassword == "" {
+		writeJSONError(w, http.StatusBadRequest, "Current password is required")
+		return
+	}
+
+	var currentHash string
+	if err := app.DB.QueryRow(r.Context(), `
+		SELECT password_hash FROM users WHERE id = $1::uuid AND is_active = TRUE
+	`, session.User.ID).Scan(&currentHash); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not verify the current password")
+		return
+	}
+	if !verifyPassword(input.CurrentPassword, currentHash) {
+		writeJSONError(w, http.StatusBadRequest, "Current password is incorrect")
+		return
+	}
+	if verifyPassword(input.NewPassword, currentHash) {
+		writeJSONError(w, http.StatusBadRequest, "Choose a password different from your current password")
+		return
+	}
+
+	newHash, err := hashPassword(input.NewPassword)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not secure the new password")
+		return
+	}
+
+	tx, err := app.DB.Begin(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not start password update")
+		return
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	if _, err := tx.Exec(r.Context(), `
+		UPDATE users SET password_hash = $1, updated_at = NOW()
+		WHERE id = $2::uuid
+	`, newHash, session.User.ID); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not update the password")
+		return
+	}
+	if _, err := tx.Exec(r.Context(), `DELETE FROM user_sessions WHERE user_id = $1::uuid`, session.User.ID); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not revoke existing sessions")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not complete password update")
+		return
+	}
+
+	clearAuthCookies(w, app.SecureCookies)
+	writeJSON(w, http.StatusOK, map[string]string{"message": "Password updated. Sign in again with your new password."})
 }
