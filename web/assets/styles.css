@@ -288,3 +288,7 @@ tbody tr:hover { background: #fcfcff; }
   .login-brand { margin-bottom: 34px; }
   .login-heading h1 { font-size: 25px; }
 }
+
+.auth-link { color: var(--primary); font-weight: 700; text-decoration: none; }
+.auth-link:hover { color: var(--primary-dark); text-decoration: underline; }
+.staff-role-label { margin-top: 3px; color: #9099aa; font-size: 9px; }
