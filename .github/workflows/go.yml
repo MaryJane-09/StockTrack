@@ -30,3 +30,8 @@ jobs:
 
       - name: Run static analysis
         run: go vet ./...
+
+      - name: Check frontend JavaScript syntax
+        run: |
+          node --check web/assets/app.js
+          node --check web/assets/login.js
