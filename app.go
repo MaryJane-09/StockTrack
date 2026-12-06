@@ -23,6 +23,7 @@ func (app *App) routes() http.Handler {
 	mux.HandleFunc("/auth/login", app.loginHandler)
 	mux.HandleFunc("/auth/me", app.meHandler)
 	mux.HandleFunc("/auth/logout", app.logoutHandler)
+	mux.HandleFunc("/auth/password", app.changePasswordHandler)
 
 	mux.HandleFunc("/api/items", app.itemsHandler)
 	mux.Handle("POST /api/items", app.adminOnly(http.HandlerFunc(app.itemsHandler)))
