@@ -40,6 +40,46 @@ CROSS JOIN institutions i
 WHERE i.slug = 'legacy-stockra-workspace'
 ON CONFLICT (institution_id, user_id) DO NOTHING;
 
+-- During a rolling deployment, the old application may still create users
+-- without an explicit membership. Default those users to the legacy workspace.
+-- The new application sets this transaction-local value before inserting a
+-- user so the trigger creates membership in the new user's actual organisation.
+CREATE OR REPLACE FUNCTION stockra_assign_new_user_membership()
+RETURNS trigger AS $assign_user_membership$
+DECLARE
+    target_institution UUID;
+BEGIN
+    target_institution := NULLIF(
+        current_setting('stockra.membership_institution_id', TRUE), ''
+    )::UUID;
+
+    IF target_institution IS NULL THEN
+        SELECT id INTO target_institution
+        FROM institutions
+        WHERE slug = 'legacy-stockra-workspace';
+    END IF;
+
+    IF target_institution IS NULL THEN
+        RAISE EXCEPTION 'default Stockra workspace is missing';
+    END IF;
+
+    INSERT INTO institution_memberships (
+        institution_id, user_id, role, is_active, created_by
+    )
+    VALUES (
+        target_institution, NEW.id, NEW.role, NEW.is_active, NEW.created_by
+    )
+    ON CONFLICT (institution_id, user_id) DO NOTHING;
+
+    RETURN NEW;
+END
+$assign_user_membership$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS stockra_users_assign_membership ON users;
+CREATE TRIGGER stockra_users_assign_membership
+    AFTER INSERT ON users
+    FOR EACH ROW EXECUTE FUNCTION stockra_assign_new_user_membership();
+
 -- A session is always bound to one institution membership.
 ALTER TABLE user_sessions
     ADD COLUMN IF NOT EXISTS institution_id UUID;
