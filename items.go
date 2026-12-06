@@ -1,8 +1,6 @@
 package main
 
 import (
-	"encoding/json"
-	"io"
 	"net/http"
 	"strings"
 )
@@ -13,6 +11,7 @@ type Item struct {
 	TotalQuantity     int    `json:"total_quantity"`
 	AvailableQuantity int    `json:"available_quantity"`
 	Archived          bool   `json:"archived"`
+	StockStatus       string `json:"stock_status"`
 }
 
 type CreateItemRequest struct {
@@ -38,13 +37,16 @@ func (app *App) itemsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (app *App) listItems(w http.ResponseWriter, r *http.Request) {
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
+
 	rows, err := app.DB.Query(r.Context(), `
 		SELECT id::text, name, total_quantity,
 		       available_quantity, archived
 		FROM items
 		WHERE archived = FALSE
+		  AND ($1 = '' OR name ILIKE '%' || $1 || '%')
 		ORDER BY name
-	`)
+	`, search)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Could not retrieve items")
 		return
@@ -67,6 +69,7 @@ func (app *App) listItems(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		item.StockStatus = stockStatus(item.AvailableQuantity)
 		items = append(items, item)
 	}
 
@@ -80,19 +83,8 @@ func (app *App) listItems(w http.ResponseWriter, r *http.Request) {
 
 func (app *App) createItem(w http.ResponseWriter, r *http.Request) {
 	var input CreateItemRequest
-
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-
-	if err := decoder.Decode(&input); err != nil {
+	if err := decodeJSONBody(w, r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid JSON request body")
-		return
-	}
-
-	// Reject a second JSON value or any non-whitespace content after the first.
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		writeJSONError(w, http.StatusBadRequest, "Request body must contain one JSON object")
 		return
 	}
 
@@ -128,17 +120,6 @@ func (app *App) createItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	item.StockStatus = stockStatus(item.AvailableQuantity)
 	writeJSON(w, http.StatusCreated, item)
-}
-
-func writeJSON(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(data)
-}
-
-func writeJSONError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{
-		"error": message,
-	})
 }
