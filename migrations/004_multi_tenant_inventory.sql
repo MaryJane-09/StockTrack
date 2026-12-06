@@ -244,7 +244,7 @@ CREATE TRIGGER stockra_borrow_records_person_compat
 
 -- Composite keys ensure that a record cannot point across institutions,
 -- even if an application query accidentally supplies another tenant's UUID.
-DO $
+DO $tenant_constraints$
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
@@ -319,7 +319,7 @@ BEGIN
             REFERENCES people(id, institution_id) ON DELETE RESTRICT;
     END IF;
 END
-$$;
+$tenant_constraints$;;
 
 CREATE INDEX IF NOT EXISTS idx_items_institution_active_name
     ON items(institution_id, name)
