@@ -4,17 +4,16 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"net/http/httptest"
-	"strings"
-	"testing"
 )
-
 func TestPasswordHashing(t *testing.T) {
 	password := "a-strong-demo-password"
 
