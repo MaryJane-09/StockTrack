@@ -262,7 +262,7 @@ async function refreshData() {
   } catch (error) {
     $('#connection-status').classList.add('is-offline');
     $('#connection-status').innerHTML = '<span class="connection-dot"></span>Connection issue';
-    showToast(error.message || 'Could not load StockTrack data.', true);
+    showToast(error.message || 'Could not load Stockra data.', true);
   }
 }
 
