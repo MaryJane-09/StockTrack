@@ -173,3 +173,11 @@ func TestSameOriginRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestRoutesRegisterWithoutPatternConflicts(t *testing.T) {
+	app := &App{}
+	handler := app.routes()
+	if handler == nil {
+		t.Fatal("routes() returned a nil handler")
+	}
+}
