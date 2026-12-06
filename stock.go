@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -41,7 +42,7 @@ func (app *App) adjustItemStock(w http.ResponseWriter, r *http.Request, action s
 		writeJSONError(w, http.StatusInternalServerError, "Could not start stock adjustment")
 		return
 	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	var total, available int
 	var archived bool
@@ -75,7 +76,7 @@ func (app *App) adjustItemStock(w http.ResponseWriter, r *http.Request, action s
 			          available_quantity, archived
 		`
 	} else {
-		if input.Quantity > available {
+		if !canRemoveDamaged(available, input.Quantity) {
 			writeJSONError(w, http.StatusConflict, "Damaged quantity cannot exceed available stock")
 			return
 		}
@@ -123,7 +124,7 @@ func (app *App) archiveItemHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "Could not start archive operation")
 		return
 	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	var total, available int
 	var archived bool
