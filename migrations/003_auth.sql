@@ -42,10 +42,36 @@ CREATE TABLE IF NOT EXISTS auth_login_attempts (
     id BIGSERIAL PRIMARY KEY,
     email_hash BYTEA NOT NULL
         CHECK (OCTET_LENGTH(email_hash) = 32),
-    client_ip_hash BYTEA NOT NULL
-        CHECK (OCTET_LENGTH(client_ip_hash) = 32),
+    client_ip_hash BYTEA,
     attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Also upgrades a development database that ran an earlier draft of this migration.
+ALTER TABLE auth_login_attempts
+    ADD COLUMN IF NOT EXISTS client_ip_hash BYTEA;
+
+-- Older attempt rows cannot be linked to a client IP; keep them outside active IP buckets.
+UPDATE auth_login_attempts
+SET client_ip_hash = decode(repeat('00', 32), 'hex')
+WHERE client_ip_hash IS NULL;
+
+ALTER TABLE auth_login_attempts
+    ALTER COLUMN client_ip_hash SET NOT NULL;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'auth_login_attempts'::regclass
+          AND conname = 'auth_login_attempts_client_ip_hash_length'
+    ) THEN
+        ALTER TABLE auth_login_attempts
+            ADD CONSTRAINT auth_login_attempts_client_ip_hash_length
+            CHECK (OCTET_LENGTH(client_ip_hash) = 32);
+    END IF;
+END
+$$;
 
 CREATE INDEX IF NOT EXISTS idx_auth_login_attempts_ip_time
     ON auth_login_attempts(client_ip_hash, attempted_at DESC);
