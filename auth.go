@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/mail"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -76,14 +77,15 @@ func bootstrapAdmin(ctx context.Context, db *pgxpool.Pool) error {
 		return nil
 	}
 
-	fullName := strings.TrimSpace(getenv("ADMIN_BOOTSTRAP_NAME"))
-	email, err := normalizeEmail(getenv("ADMIN_BOOTSTRAP_EMAIL"))
+	fullName := strings.TrimSpace(os.Getenv("ADMIN_BOOTSTRAP_NAME"))
+	rawEmail := strings.TrimSpace(os.Getenv("ADMIN_BOOTSTRAP_EMAIL"))
+	password := os.Getenv("ADMIN_BOOTSTRAP_PASSWORD")
+	if fullName == "" || rawEmail == "" || password == "" {
+		return errors.New("no administrator exists; set ADMIN_BOOTSTRAP_NAME, ADMIN_BOOTSTRAP_EMAIL, and ADMIN_BOOTSTRAP_PASSWORD to create the first administrator")
+	}
+	email, err := normalizeEmail(rawEmail)
 	if err != nil {
 		return fmt.Errorf("ADMIN_BOOTSTRAP_EMAIL is invalid: %w", err)
-	}
-	password := getenv("ADMIN_BOOTSTRAP_PASSWORD")
-	if fullName == "" || email == "" || password == "" {
-		return errors.New("no administrator exists; set ADMIN_BOOTSTRAP_NAME, ADMIN_BOOTSTRAP_EMAIL, and ADMIN_BOOTSTRAP_PASSWORD to create the first administrator")
 	}
 	if err := validatePassword(password); err != nil {
 		return fmt.Errorf("ADMIN_BOOTSTRAP_PASSWORD is invalid: %w", err)
@@ -116,22 +118,6 @@ func bootstrapAdmin(ctx context.Context, db *pgxpool.Pool) error {
 		return nil
 	}
 	return errors.New("the bootstrap email already belongs to a non-admin account")
-}
-
-func getenv(key string) string {
-	return strings.TrimSpace(strings.TrimSpace(getenvRaw(key)))
-}
-
-func getenvRaw(key string) string {
-	return lookupEnvironment(key)
-}
-
-var lookupEnvironment = func(key string) string {
-	return strings.TrimSpace(strings.TrimSpace(envValue(key)))
-}
-
-var envValue = func(key string) string {
-	return ""
 }
 
 func normalizeEmail(value string) (string, error) {
