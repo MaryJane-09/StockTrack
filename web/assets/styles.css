@@ -146,6 +146,24 @@ tbody tr:hover { background: #fcfcff; }
 .inventory-mobile-actions .table-action { min-height: 36px; padding: 6px 4px; font-size: 10px; }
 .inventory-mobile-note { margin: -4px 0 0; color: var(--muted); font-size: 10px; line-height: 1.45; }
 .inventory-mobile-empty { padding: 25px 16px; color: var(--muted); text-align: center; font-size: 11px; }
+.borrowing-mobile-list { display: none; }
+.borrowing-mobile-card { display: grid; gap: 13px; padding: 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); box-shadow: var(--shadow); }
+.borrowing-mobile-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.borrowing-mobile-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 11px; border-bottom: 1px solid var(--line); }
+.borrowing-mobile-item span, .borrowing-mobile-date span { color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .65px; }
+.borrowing-mobile-item strong { color: var(--ink); font-size: 11px; text-align: right; }
+.borrowing-mobile-quantities { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.borrowing-mobile-quantity { display: grid; gap: 5px; padding: 9px 7px; border-radius: 8px; background: var(--surface-soft); }
+.borrowing-mobile-quantity span { color: var(--muted); font-size: 9px; }
+.borrowing-mobile-quantity strong { color: var(--ink); font-size: 16px; }
+.borrowing-mobile-quantity.is-outstanding { background: #fff5df; }
+.borrowing-mobile-quantity.is-outstanding strong { color: #a66b17; }
+.borrowing-mobile-footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 9px; }
+.borrowing-mobile-date { display: grid; min-width: 0; gap: 5px; }
+.borrowing-mobile-date strong { color: #68738a; font-size: 10px; font-weight: 600; line-height: 1.4; }
+.borrowing-mobile-return { min-height: 36px; flex: 0 0 auto; padding: 7px 10px; font-size: 10px; }
+.borrowing-mobile-empty { padding: 25px 16px; color: var(--muted); text-align: center; font-size: 11px; }
+.borrowing-table-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .filter-tabs { display: flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid #e9edf3; border-radius: 9px; background: #fff; }
 .filter-tab { padding: 7px 11px; border: 0; border-radius: 6px; color: #8993a5; background: transparent; font-size: 10px; font-weight: 650; }
 .filter-tab.is-selected { color: #4e5dc5; background: #f0f1ff; }
@@ -226,5 +244,8 @@ tbody tr:hover { background: #fcfcff; }
   .inventory-table-wrap { display: none !important; }
   .inventory-mobile-list { display: grid; gap: 10px; padding: 0; }
   .inventory-panel { background: transparent; border: 0; box-shadow: none; overflow: visible; }
+  .borrowing-table-wrap { display: none !important; }
+  .borrowing-mobile-list { display: grid; gap: 10px; padding: 0; }
+  .borrowing-panel { background: transparent; border: 0; box-shadow: none; overflow: visible; }
   .toast-region { right: 12px; bottom: 12px; }
 }
