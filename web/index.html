@@ -58,6 +58,7 @@
               <strong id="account-name">Loading account…</strong>
               <span id="account-role"> </span>
             </div>
+            <button class="logout-button" id="change-password-button" type="button">Password</button>
             <button class="logout-button" id="logout-button" type="button">Sign out</button>
           </div>
           <span class="connection-pill" id="connection-status"><span class="connection-dot"></span>Connecting</span>
@@ -274,6 +275,18 @@
       <input class="form-control" id="staff-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
       <p class="field-hint">Use at least 12 characters. Share the temporary password securely and ask the staff member to change it when that feature is available.</p>
       <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Create account</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="change-password-dialog">
+    <form class="modal-form" id="change-password-form">
+      <div class="modal-heading"><div><p class="eyebrow">ACCOUNT SECURITY</p><h2>Change your password</h2><p>Choose a new password that is at least 12 characters long.</p></div><button class="modal-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <label class="field-label" for="current-password">Current password</label>
+      <input class="form-control" id="current-password" name="current_password" type="password" autocomplete="current-password" required>
+      <label class="field-label" for="new-password">New password</label>
+      <input class="form-control" id="new-password" name="new_password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+      <p class="field-hint">Changing your password signs out all active sessions for this account.</p>
+      <div class="modal-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Update password</button></div>
     </form>
   </dialog>
 </body>
