@@ -319,7 +319,7 @@ BEGIN
             REFERENCES people(id, institution_id) ON DELETE RESTRICT;
     END IF;
 END
-$tenant_constraints$;;
+$tenant_constraints$;
 
 CREATE INDEX IF NOT EXISTS idx_items_institution_active_name
     ON items(institution_id, name)
