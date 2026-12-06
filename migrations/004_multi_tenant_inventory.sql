@@ -38,6 +38,10 @@ SELECT i.id, u.id, u.role, u.is_active, u.created_by
 FROM users u
 CROSS JOIN institutions i
 WHERE i.slug = 'legacy-stockra-workspace'
+  AND NOT EXISTS (
+      SELECT 1 FROM institution_memberships existing
+      WHERE existing.user_id = u.id
+  )
 ON CONFLICT (institution_id, user_id) DO NOTHING;
 
 -- During a rolling deployment, the old application may still create users
