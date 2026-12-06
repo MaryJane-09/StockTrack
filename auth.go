@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/mail"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -83,6 +84,9 @@ func bootstrapAdmin(ctx context.Context, db *pgxpool.Pool) error {
 	if fullName == "" || rawEmail == "" || password == "" {
 		return errors.New("no administrator exists; set ADMIN_BOOTSTRAP_NAME, ADMIN_BOOTSTRAP_EMAIL, and ADMIN_BOOTSTRAP_PASSWORD to create the first administrator")
 	}
+	if len(fullName) > 120 {
+		return errors.New("ADMIN_BOOTSTRAP_NAME must be no more than 120 characters")
+	}
 	email, err := normalizeEmail(rawEmail)
 	if err != nil {
 		return fmt.Errorf("ADMIN_BOOTSTRAP_EMAIL is invalid: %w", err)
@@ -124,6 +128,9 @@ func normalizeEmail(value string) (string, error) {
 	email := strings.ToLower(strings.TrimSpace(value))
 	if email == "" {
 		return "", errors.New("email is required")
+	}
+	if len(email) > 254 {
+		return "", errors.New("email address must be no more than 254 characters")
 	}
 	parsed, err := mail.ParseAddress(email)
 	if err != nil || parsed.Address != email {
@@ -335,6 +342,25 @@ func isPublicRoute(path string) bool {
 		strings.HasPrefix(path, "/assets/")
 }
 
+func sameOriginRequest(r *http.Request) bool {
+	if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
+		return false
+	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host == "" || !strings.EqualFold(parsed.Host, r.Host) {
+		return false
+	}
+	expectedScheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		expectedScheme = "https"
+	}
+	return strings.EqualFold(parsed.Scheme, expectedScheme)
+}
+
 func requiresCSRF(method string) bool {
 	switch method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
@@ -399,6 +425,11 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+
+	if !sameOriginRequest(r) {
+		writeJSONError(w, http.StatusForbidden, "Sign-in request was not from this site")
 		return
 	}
 
@@ -532,7 +563,7 @@ func (app *App) usersHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	input.FullName = strings.TrimSpace(input.FullName)
 	email, err := normalizeEmail(input.Email)
-	if input.FullName == "" || err != nil {
+	if input.FullName == "" || len(input.FullName) > 120 || err != nil {
 		writeJSONError(w, http.StatusBadRequest, "A full name and valid email address are required")
 		return
 	}
