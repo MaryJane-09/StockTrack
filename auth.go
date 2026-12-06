@@ -34,10 +34,13 @@ const (
 )
 
 type authUser struct {
-	ID       string `json:"id"`
-	FullName string `json:"full_name"`
-	Email    string `json:"email"`
-	Role     string `json:"role"`
+	ID              string `json:"id"`
+	FullName        string `json:"full_name"`
+	Email           string `json:"email"`
+	Role            string `json:"role"`
+	InstitutionID   string `json:"institution_id"`
+	InstitutionName string `json:"institution_name"`
+	InstitutionType string `json:"institution_type"`
 }
 
 type staffAccount struct {
@@ -65,6 +68,7 @@ type createStaffRequest struct {
 	FullName string `json:"full_name"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	Role     string `json:"role"`
 }
 
 type updateStaffStatusRequest struct {
@@ -277,9 +281,9 @@ func (app *App) createSession(w http.ResponseWriter, r *http.Request, user authU
 	expiresAt := time.Now().Add(sessionDuration)
 
 	_, err = app.DB.Exec(r.Context(), `
-		INSERT INTO user_sessions (user_id, token_hash, csrf_token_hash, expires_at)
-		VALUES ($1::uuid, $2, $3, $4)
-	`, user.ID, sessionHash[:], csrfHash[:], expiresAt)
+		INSERT INTO user_sessions (user_id, institution_id, token_hash, csrf_token_hash, expires_at)
+		VALUES ($1::uuid, $2::uuid, $3, $4, $5)
+	`, user.ID, user.InstitutionID, sessionHash[:], csrfHash[:], expiresAt)
 	if err != nil {
 		return fmt.Errorf("save session: %w", err)
 	}
@@ -305,9 +309,15 @@ func (app *App) authMiddleware(next http.Handler) http.Handler {
 		sessionHash := tokenHash(cookie.Value)
 		var session authSession
 		err = app.DB.QueryRow(r.Context(), `
-			SELECT u.id::text, u.full_name, u.email, u.role, s.csrf_token_hash
+			SELECT u.id::text, u.full_name, u.email, m.role,
+		       i.id::text, i.name, i.institution_type, s.csrf_token_hash
 			FROM user_sessions s
 			JOIN users u ON u.id = s.user_id
+			JOIN institution_memberships m
+			  ON m.user_id = u.id
+			 AND m.institution_id = s.institution_id
+			 AND m.is_active = TRUE
+			JOIN institutions i ON i.id = s.institution_id
 			WHERE s.token_hash = $1
 			  AND s.expires_at > NOW()
 			  AND u.is_active = TRUE
@@ -316,6 +326,9 @@ func (app *App) authMiddleware(next http.Handler) http.Handler {
 			&session.User.FullName,
 			&session.User.Email,
 			&session.User.Role,
+			&session.User.InstitutionID,
+			&session.User.InstitutionName,
+			&session.User.InstitutionType,
 			&session.CSRFTokenHash,
 		)
 		if err != nil {
@@ -345,7 +358,9 @@ func (app *App) authMiddleware(next http.Handler) http.Handler {
 
 func isPublicRoute(path string) bool {
 	return path == "/login" ||
+		path == "/register" ||
 		path == "/auth/login" ||
+		path == "/auth/register" ||
 		path == "/health" ||
 		strings.HasPrefix(path, "/assets/")
 }
@@ -576,14 +591,24 @@ func (app *App) loginHandler(w http.ResponseWriter, r *http.Request) {
 	var passwordHash string
 	var isActive bool
 	err = app.DB.QueryRow(r.Context(), `
-		SELECT id::text, full_name, email, role, password_hash, is_active
-		FROM users
-		WHERE email = $1
+		SELECT u.id::text, u.full_name, u.email, m.role,
+		       i.id::text, i.name, i.institution_type,
+		       u.password_hash, u.is_active
+		FROM users u
+		JOIN institution_memberships m
+		  ON m.user_id = u.id AND m.is_active = TRUE
+		JOIN institutions i ON i.id = m.institution_id
+		WHERE u.email = $1 AND u.is_active = TRUE
+		ORDER BY m.created_at ASC
+		LIMIT 1
 	`, email).Scan(
 		&user.ID,
 		&user.FullName,
 		&user.Email,
 		&user.Role,
+		&user.InstitutionID,
+		&user.InstitutionName,
+		&user.InstitutionType,
 		&passwordHash,
 		&isActive,
 	)
