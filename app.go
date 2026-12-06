@@ -11,6 +11,7 @@ import (
 type App struct {
 	DB            *pgxpool.Pool
 	SecureCookies bool
+	TrustProxy    bool
 }
 
 func (app *App) routes() http.Handler {
