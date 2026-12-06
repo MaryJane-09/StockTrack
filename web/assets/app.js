@@ -542,10 +542,10 @@ document.addEventListener('click', async function (event) {
     const userId = staffStatusButton.dataset.staffStatusId;
     const nextActive = staffStatusButton.dataset.active !== 'true';
     const actionLabel = nextActive ? 'reactivate' : 'disable';
-    if (!window.confirm('Are you sure you want to ' + actionLabel + ' this staff account?')) return;
+    if (!window.confirm('Are you sure you want to ' + actionLabel + ' this account in this organisation?')) return;
     try {
       await apiRequest('/api/users/' + encodeURIComponent(userId) + '/status', jsonOptions('PATCH', { is_active: nextActive }));
-      showToast(nextActive ? 'Staff account reactivated.' : 'Staff account disabled.');
+      showToast(nextActive ? 'Account reactivated.' : 'Account disabled.');
       await refreshData();
     } catch (error) { showToast(error.message, true); }
     return;
