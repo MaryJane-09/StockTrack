@@ -17,6 +17,13 @@ func (app *App) routes() http.Handler {
 	mux.HandleFunc("/", app.homeHandler)
 	mux.HandleFunc("/health", app.healthHandler)
 	mux.HandleFunc("/api/items", app.itemsHandler)
+	mux.HandleFunc("POST /api/items/{id}/restock", app.restockItemHandler)
+	mux.HandleFunc("POST /api/items/{id}/damage", app.damageItemHandler)
+	mux.HandleFunc("POST /api/items/{id}/archive", app.archiveItemHandler)
+	mux.HandleFunc("/api/students", app.studentsHandler)
+	mux.HandleFunc("/api/borrow-records", app.borrowRecordsHandler)
+	mux.HandleFunc("POST /api/borrow-records/{id}/return", app.returnBorrowRecordHandler)
+	mux.HandleFunc("/api/dashboard", app.dashboardHandler)
 	return mux
 }
 
