@@ -146,7 +146,7 @@ ALTER TABLE borrow_records
 -- New requests provide institution_id and person_id. These defaults and
 -- compatibility triggers let both versions operate during a rolling deploy.
 CREATE OR REPLACE FUNCTION stockra_fill_legacy_institution()
-RETURNS trigger AS $
+RETURNS trigger AS $fill_legacy$
 BEGIN
     IF NEW.institution_id IS NULL THEN
         SELECT id INTO NEW.institution_id
@@ -158,10 +158,10 @@ BEGIN
     END IF;
     RETURN NEW;
 END
-$ LANGUAGE plpgsql;
+$fill_legacy$ LANGUAGE plpgsql;
 
 CREATE OR REPLACE FUNCTION stockra_sync_borrow_record_person()
-RETURNS trigger AS $
+RETURNS trigger AS $sync_borrow_person$
 BEGIN
     IF NEW.person_id IS NULL THEN
         NEW.person_id := NEW.student_id;
@@ -171,7 +171,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END
-$ LANGUAGE plpgsql;
+$sync_borrow_person$ LANGUAGE plpgsql;
 
 DROP TRIGGER IF EXISTS stockra_items_legacy_institution ON items;
 CREATE TRIGGER stockra_items_legacy_institution
