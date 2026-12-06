@@ -360,7 +360,7 @@ function updateBorrowQuantityLimit() {
 
 
 function applyRoleVisibility() {
-  $('[data-admin-only]').forEach(function (element) {
+  $$('[data-admin-only]').forEach(function (element) {
     element.hidden = !isAdmin();
   });
   const teamLink = $('[data-view="team"]');
