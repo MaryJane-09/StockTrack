@@ -765,6 +765,18 @@ func (app *App) updateStaffStatusHandler(w http.ResponseWriter, r *http.Request)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	// Serialize membership status changes for this institution so concurrent
+	// Admin requests cannot disable the last two Admins at the same time.
+	var lockedInstitutionID string
+	if err := tx.QueryRow(r.Context(), `
+		SELECT id::text FROM institutions
+		WHERE id = $1::uuid
+		FOR UPDATE
+	`, session.User.InstitutionID).Scan(&lockedInstitutionID); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not lock organisation account settings")
+		return
+	}
+
 	var accountRole string
 	err = tx.QueryRow(r.Context(), `
 		SELECT role FROM institution_memberships
